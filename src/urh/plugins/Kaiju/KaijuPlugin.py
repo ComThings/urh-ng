@@ -59,6 +59,16 @@ class KaijuPlugin(ProtocolPlugin):
         """
         return KaijuClient(self.url, self.token, timeout=timeout)
 
+    def create_job(self, body: dict, task_id: str = "") -> KaijuJob:
+        """
+        Create a job with the current settings. The job is not started.
+
+        :param body: analyze/detailed request body, None when only polling an existing task
+        :param task_id: task to poll instead of sending the body, "" to send the body
+        :return: the job
+        """
+        return KaijuJob(self.create_client(), body, self.poll_interval, self.timeout, task_id)
+
     # region Settings
 
     def create_connects(self):
@@ -206,7 +216,7 @@ class KaijuPlugin(ProtocolPlugin):
             return
 
         if self.enabled and self.results_widget is None:
-            self.results_widget = KaijuResultsWidget()
+            self.results_widget = KaijuResultsWidget(job_factory=self.create_job)
             self.analysis_tab_widget.addTab(self.results_widget, "Kaiju")
         elif not self.enabled and self.results_widget is not None:
             index = self.analysis_tab_widget.indexOf(self.results_widget)
@@ -323,7 +333,7 @@ class KaijuPlugin(ProtocolPlugin):
 
         jobs = []
         for group, body in zip(groups, bodies):
-            job = KaijuJob(self.create_client(), body, self.poll_interval, self.timeout)
+            job = self.create_job(body)
             source = self.__describe([messages[i] for i in group], [protocols[i] for i in group])
             if self.results_widget is not None:
                 self.results_widget.add_job(job, source)

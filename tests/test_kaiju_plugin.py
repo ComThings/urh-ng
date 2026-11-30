@@ -4,7 +4,9 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PyQt6.QtWidgets import QApplication
+from unittest import mock
+
+from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from tests.QtTestCase import QtTestCase
 from urh.plugins.Kaiju import KaijuPayload
@@ -15,6 +17,8 @@ from urh.signalprocessing.MessageType import MessageType
 
 TOKEN = "0123456789abcdef"
 TASK_ID = "4b54d46c-67ad-4f11-975d-dca0114eca11"
+SLOW_TASK_ID = "11111111-2222-3333-4444-555555555555"  # never ends
+OTHER_TASK_ID = "d7565a1c-5151-4b8c-b753-88e7bbba5930"  # already finished
 
 REMOTE_DATA = {
     "type": "Gate Opener",
@@ -79,8 +83,17 @@ class FakeKaijuHandler(BaseHTTPRequestHandler):
                     "endedAt": "2026-11-16T11:28:58Z",
                 }
             self.__reply(200, task)
+        elif self.path == "/api/v1/task/" + SLOW_TASK_ID:
+            self.__reply(200, {"id": SLOW_TASK_ID, "status": "started", "progress": 10, "endedAt": None})
+        elif self.path == "/api/v1/task/" + OTHER_TASK_ID:
+            self.__reply(
+                200,
+                {"id": OTHER_TASK_ID, "status": "finished", "progress": 100, "complete": True, "endedAt": "x"},
+            )
         elif self.path == "/api/v1/device/" + TASK_ID:
             self.__reply(200, {"task": {"id": TASK_ID}, "generatedTxConfig": None, "remoteData": REMOTE_DATA})
+        elif self.path == "/api/v1/device/" + OTHER_TASK_ID:
+            self.__reply(200, {"task": {"id": OTHER_TASK_ID}, "remoteData": dict(REMOTE_DATA, brand="Nice")})
         else:
             self.__reply(404, {"message": "Not found."})
 
@@ -257,3 +270,51 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertIsNone(self.plugin.results_widget)
         self.assertEqual(self.cframe.ui.tabWidget.indexOf(widget), -1)
 
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 20
+        while not condition() and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        QApplication.processEvents()
+
+    def test_stop_polling_and_poll_another_task_id(self):
+        widget = self.plugin.results_widget
+        job = widget.poll_task_id(SLOW_TASK_ID)
+        item = widget.tree_requests.topLevelItem(0)
+        self.wait_for(lambda: item.text(2).startswith("started"))
+        self.assertTrue(widget.btn_stop.isEnabled())
+
+        widget.btn_stop.click()
+        self.wait_for_jobs([job])
+        self.assertEqual(item.text(2), "Stopped")
+        self.assertFalse(widget.btn_stop.isEnabled())
+
+        new_job = widget.poll_task_id(OTHER_TASK_ID, item)
+        self.wait_for_jobs([new_job])
+        self.assertEqual(widget.tree_requests.topLevelItemCount(), 1)
+        self.assertIs(widget.jobs[0], new_job)
+        self.assertEqual(new_job.task_id, OTHER_TASK_ID)
+        self.assertEqual(item.text(2), "Decoded")
+        self.assertEqual(item.text(4), "Nice")
+        # Polling a task id never sends a new analysis request
+        self.assertEqual(self.server.requests, [])
+
+    def test_restart_sent_request_with_new_task_id(self):
+        table = self.cframe.ui.tblViewProtocol
+        jobs = self.plugin.send(table, [self.cframe.proto_analyzer.messages[0]], [self.cframe.protocol_list[0]])
+        self.wait_for_jobs(jobs)
+        widget = self.plugin.results_widget
+        item = widget.tree_requests.topLevelItem(0)
+
+        with mock.patch.object(QInputDialog, "getText", return_value=(OTHER_TASK_ID.upper(), True)):
+            new_job = widget.ask_task_id(item)
+        self.wait_for_jobs([new_job])
+        self.assertEqual(new_job.body, jobs[0].body)
+        self.assertEqual(item.text(4), "Nice")
+        self.assertEqual(len(self.server.requests), 1)
+
+        with mock.patch.object(QInputDialog, "getText", return_value=("not a task id", True)), mock.patch.object(
+            QMessageBox, "warning"
+        ) as warning:
+            self.assertIsNone(widget.ask_task_id(item))
+        warning.assert_called_once()

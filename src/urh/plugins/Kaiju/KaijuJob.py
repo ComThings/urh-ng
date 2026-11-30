@@ -9,6 +9,7 @@ from urh.plugins.Kaiju.KaijuClient import ACTIVE_TASK_STATES, KaijuClient, Kaiju
 class KaijuJob(QObject):
     """
     Send one analyze/detailed request to Kaiju, poll its task until it ends, then read the decoded device.
+    With a task id, the request is skipped and the job polls this existing task.
     The work runs in a background thread; the signals are delivered in the thread owning the job.
     """
 
@@ -17,15 +18,22 @@ class KaijuJob(QObject):
     finished = pyqtSignal(dict, dict)  # final task, device
     failed = pyqtSignal(str)  # error message
 
+    CANCELED_MESSAGE = "Polling stopped."
+
     def __init__(
-        self, client: KaijuClient, body: dict, poll_interval: float, timeout: float
+        self,
+        client: KaijuClient,
+        body: dict,
+        poll_interval: float,
+        timeout: float,
+        task_id: str = "",
     ):
         super().__init__()
         self.client = client
         self.body = body
         self.poll_interval = poll_interval
         self.timeout = timeout
-        self.task_id = ""
+        self.task_id = task_id
         self.__cancel_event = threading.Event()
         self.__thread = None
 
@@ -57,11 +65,15 @@ class KaijuJob(QObject):
         :return: None
         """
         try:
-            task = self.client.analyze_detailed(self.body)
-            self.task_id = task.get("id", "")
-            if not self.task_id:
-                raise KaijuError("Kaiju returned no task id.")
-            self.task_created.emit(task)
+            if self.task_id:
+                task = self.client.get_task(self.task_id)
+                self.task_updated.emit(task)
+            else:
+                task = self.client.analyze_detailed(self.body)
+                self.task_id = task.get("id", "")
+                if not self.task_id:
+                    raise KaijuError("Kaiju returned no task id.")
+                self.task_created.emit(task)
 
             deadline = time.monotonic() + self.timeout
             while task.get("status") in ACTIVE_TASK_STATES and not task.get("endedAt"):
@@ -100,4 +112,4 @@ class KaijuJob(QObject):
                 )
             )
         if self.__cancel_event.wait(self.poll_interval):
-            raise KaijuError("Canceled.")
+            raise KaijuError(self.CANCELED_MESSAGE)
