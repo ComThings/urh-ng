@@ -32,7 +32,11 @@ ELSE:
         return -100
 
 cpdef uint32_t get_device_count():
-    return crtlsdr.rtlsdr_get_device_count()
+    # USB enumeration takes seconds on Windows; release the GIL so other threads keep running
+    cdef uint32_t n
+    with nogil:
+        n = crtlsdr.rtlsdr_get_device_count()
+    return n
 
 cpdef str get_device_name(uint32_t index):
     return crtlsdr.rtlsdr_get_device_name(index).decode('UTF-8')
@@ -46,7 +50,9 @@ cpdef tuple get_device_usb_strings(uint32_t index):
     cdef char *manufacturer = <char *> malloc(256 * sizeof(char))
     cdef char *product = <char *> malloc(256 * sizeof(char))
     cdef char *serial = <char *> malloc(256 * sizeof(char))
-    result = crtlsdr.rtlsdr_get_device_usb_strings(index, manufacturer, product, serial)
+    cdef int result
+    with nogil:
+        result = crtlsdr.rtlsdr_get_device_usb_strings(index, manufacturer, product, serial)
     try:
         if result == 0:
             return manufacturer.decode('UTF-8'), product.decode('UTF-8'), serial.decode('UTF-8')

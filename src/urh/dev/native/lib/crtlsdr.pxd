@@ -7,10 +7,10 @@ cdef extern from "rtl-sdr.h":
     ctypedef unsigned int  uint32_t
     ctypedef unsigned long long uint64_t
 
-    uint32_t rtlsdr_get_device_count()
+    uint32_t rtlsdr_get_device_count() nogil
     const char*rtlsdr_get_device_name(uint32_t index)
 
-    int rtlsdr_get_device_usb_strings(uint32_t index, char *manufact, char *product, char *serial)
+    int rtlsdr_get_device_usb_strings(uint32_t index, char *manufact, char *product, char *serial) nogil
     int rtlsdr_get_index_by_serial(const char *serial)
 
     int rtlsdr_open(rtlsdr_dev_t ** dev, uint32_t index)
