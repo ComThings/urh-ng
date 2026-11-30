@@ -1,5 +1,6 @@
 import json
 import time
+import uuid
 
 from PyQt6.QtCore import Qt, pyqtSlot
 from PyQt6.QtGui import QBrush, QColor
@@ -7,8 +8,11 @@ from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
+    QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QTreeWidget,
@@ -45,8 +49,14 @@ class KaijuResultsWidget(QWidget):
     Tab of the Analysis tab listing the requests sent to Kaiju and the remotes it decoded.
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, job_factory=None, parent=None):
+        """
+        :param job_factory: creates a job polling an existing task: job_factory(body, task_id) -> KaijuJob.
+                            Without it, the task id of a request cannot be changed.
+        :param parent: parent widget
+        """
         super().__init__(parent)
+        self.job_factory = job_factory
         self.jobs = []  # type: list[KaijuJob]
         self.results = {}  # type: dict[KaijuJob, dict]
 
@@ -56,6 +66,19 @@ class KaijuResultsWidget(QWidget):
         self.label_info.setWordWrap(True)
         self.btn_clear = QPushButton(self.tr("Clear"))
         self.btn_clear.setToolTip(self.tr("Remove the finished requests from the list"))
+        self.btn_stop = QPushButton(self.tr("Stop polling"))
+        self.btn_stop.setToolTip(
+            self.tr("Stop polling the selected request. The task keeps running on the Kaiju server.")
+        )
+        self.btn_stop.setEnabled(False)
+        self.btn_poll_task = QPushButton(self.tr("Poll task id..."))
+        self.btn_poll_task.setToolTip(
+            self.tr(
+                "Poll another task id for the selected request and read its result. "
+                "Without selection, poll a task id in a new row."
+            )
+        )
+        self.btn_poll_task.setEnabled(job_factory is not None)
 
         self.tree_requests = QTreeWidget()
         self.tree_requests.setHeaderLabels(HEADERS)
@@ -78,6 +101,8 @@ class KaijuResultsWidget(QWidget):
 
         top_layout = QHBoxLayout()
         top_layout.addWidget(self.label_info, 1)
+        top_layout.addWidget(self.btn_stop)
+        top_layout.addWidget(self.btn_poll_task)
         top_layout.addWidget(self.btn_clear)
 
         layout = QVBoxLayout(self)
@@ -86,6 +111,8 @@ class KaijuResultsWidget(QWidget):
         layout.addWidget(splitter)
 
         self.btn_clear.clicked.connect(self.on_btn_clear_clicked)
+        self.btn_stop.clicked.connect(self.on_btn_stop_clicked)
+        self.btn_poll_task.clicked.connect(self.on_btn_poll_task_clicked)
         self.tree_requests.currentItemChanged.connect(self.on_current_request_changed)
         self.tree_requests.customContextMenuRequested.connect(
             self.on_requests_context_menu_requested
@@ -100,11 +127,26 @@ class KaijuResultsWidget(QWidget):
         :return: None
         """
         item = QTreeWidgetItem(self.tree_requests)
-        item.setText(COLUMN_SENT, time.strftime("%H:%M:%S"))
         item.setText(COLUMN_SOURCE, source)
         self.jobs.append(job)
+        self.__follow(job, item)
+        self.tree_requests.setCurrentItem(item)
+
+    def __follow(self, job: KaijuJob, item: QTreeWidgetItem):
+        """
+        Reset a row for a job and connect the job signals to it.
+
+        :param job: job shown in the row
+        :param item: row of the job
+        :return: None
+        """
+        item.setText(COLUMN_SENT, time.strftime("%H:%M:%S"))
+        for i in range(COLUMN_STATUS + 1, len(HEADERS)):
+            item.setText(i, "")
+        item.setToolTip(COLUMN_STATUS, "")
         self.results[job] = {"request": job.body}
-        self.__set_status(job, item, self.tr("Sending..."), COLOR_RUNNING)
+        status = self.tr("Polling...") if job.task_id else self.tr("Sending...")
+        self.__set_status(job, item, status, COLOR_RUNNING)
 
         job.task_created.connect(lambda task: self.on_task_updated(job, item, task))
         job.task_updated.connect(lambda task: self.on_task_updated(job, item, task))
@@ -113,7 +155,28 @@ class KaijuResultsWidget(QWidget):
         )
         job.failed.connect(lambda message: self.on_job_failed(job, item, message))
 
-        self.tree_requests.setCurrentItem(item)
+    def poll_task_id(self, task_id: str, item: QTreeWidgetItem = None) -> KaijuJob:
+        """
+        Stop the job of a row and poll another task id in it, then read its result.
+
+        :param task_id: UUID of the Kaiju task to poll
+        :param item: row to reuse, None to add a new row
+        :return: the started job
+        """
+        if item is None:
+            job = self.job_factory(None, task_id)
+            self.add_job(job, self.tr("Task id"))
+        else:
+            row = self.tree_requests.indexOfTopLevelItem(item)
+            old_job = self.jobs[row]
+            old_job.cancel()
+            del self.results[old_job]  # late signals of the old job are ignored
+            job = self.job_factory(old_job.body, task_id)
+            self.jobs[row] = job
+            self.__follow(job, item)
+        job.start()
+        self.__update_buttons()
+        return job
 
     def __item_job(self, item: QTreeWidgetItem):
         """
@@ -142,6 +205,26 @@ class KaijuResultsWidget(QWidget):
         self.results[job]["status"] = status
         if item is self.tree_requests.currentItem():
             self.show_details(job)
+        self.__update_buttons()
+
+    def __update_buttons(self):
+        """
+        Enable the Stop polling button when the selected request is running.
+
+        :return: None
+        """
+        job = self.__item_job(self.tree_requests.currentItem())
+        self.btn_stop.setEnabled(self.is_polling(job))
+
+    def is_polling(self, job: KaijuJob) -> bool:
+        """
+        Tell whether a listed job still waits for its result.
+
+        :param job: listed job, or None
+        :return: True until the job finished or failed
+        """
+        result = self.results.get(job)
+        return result is not None and "device" not in result and "error" not in result
 
     def on_task_updated(self, job: KaijuJob, item: QTreeWidgetItem, task: dict):
         """
@@ -197,7 +280,10 @@ class KaijuResultsWidget(QWidget):
             return  # removed from the list while running
         self.results[job]["error"] = message
         item.setToolTip(COLUMN_STATUS, message)
-        self.__set_status(job, item, self.tr("Error"), COLOR_FAILED)
+        if message == KaijuJob.CANCELED_MESSAGE:
+            self.__set_status(job, item, self.tr("Stopped"))
+        else:
+            self.__set_status(job, item, self.tr("Error"), COLOR_FAILED)
 
     def show_details(self, job: KaijuJob):
         """
@@ -224,7 +310,8 @@ class KaijuResultsWidget(QWidget):
         if "task" in result:
             self.__add_detail(self.tree_details.invisibleRootItem(), "task", result["task"])
 
-        self.__add_detail(self.tree_details.invisibleRootItem(), "request", result["request"])
+        if result["request"] is not None:
+            self.__add_detail(self.tree_details.invisibleRootItem(), "request", result["request"])
 
         for i in range(self.tree_details.topLevelItemCount()):
             item = self.tree_details.topLevelItem(i)
@@ -256,11 +343,54 @@ class KaijuResultsWidget(QWidget):
     @pyqtSlot(QTreeWidgetItem, QTreeWidgetItem)
     def on_current_request_changed(self, current: QTreeWidgetItem, _previous):
         self.show_details(self.__item_job(current))
+        self.__update_buttons()
+
+    @pyqtSlot()
+    def on_btn_stop_clicked(self):
+        job = self.__item_job(self.tree_requests.currentItem())
+        if job is not None:
+            job.cancel()
+
+    @pyqtSlot()
+    def on_btn_poll_task_clicked(self):
+        self.ask_task_id(self.tree_requests.currentItem())
+
+    def ask_task_id(self, item: QTreeWidgetItem = None):
+        """
+        Ask for a task id and poll it, in a row or in a new row.
+
+        :param item: row to reuse, None to add a new row
+        :return: the started job, or None if the user canceled
+        :rtype: KaijuJob | None
+        """
+        job = self.__item_job(item)
+        label = self.tr("Task id to poll:")
+        if job is not None:
+            label = self.tr("Task id to poll (the current polling is stopped):")
+        text, ok = QInputDialog.getText(
+            self,
+            self.tr("Poll Kaiju task"),
+            label,
+            QLineEdit.EchoMode.Normal,
+            job.task_id if job is not None else "",
+        )
+        if not ok:
+            return None
+
+        try:
+            task_id = str(uuid.UUID(text.strip()))
+        except ValueError:
+            QMessageBox.warning(
+                self, "Kaiju", self.tr("{} is not a valid task id.").format(text.strip())
+            )
+            return None
+
+        return self.poll_task_id(task_id, item)
 
     @pyqtSlot()
     def on_btn_clear_clicked(self):
         for i in reversed(range(len(self.jobs))):
-            if not self.jobs[i].is_running:
+            if not self.is_polling(self.jobs[i]):
                 self.__remove_row(i)
 
     def __remove_row(self, row: int):
@@ -288,7 +418,9 @@ class KaijuResultsWidget(QWidget):
         copy_result_action = menu.addAction(self.tr("Copy result as JSON"))
         menu.addSeparator()
         cancel_action = menu.addAction(self.tr("Stop polling"))
-        cancel_action.setEnabled(job.is_running)
+        cancel_action.setEnabled(self.is_polling(job))
+        poll_task_action = menu.addAction(self.tr("Poll another task id..."))
+        poll_task_action.setEnabled(self.job_factory is not None)
         remove_action = menu.addAction(self.tr("Remove"))
 
         action = menu.exec(self.tree_requests.viewport().mapToGlobal(pos))
@@ -298,5 +430,7 @@ class KaijuResultsWidget(QWidget):
             QApplication.clipboard().setText(json.dumps(self.results[job], indent=2))
         elif action == cancel_action:
             job.cancel()
+        elif action == poll_task_action:
+            self.ask_task_id(item)
         elif action == remove_action:
             self.__remove_row(self.tree_requests.indexOfTopLevelItem(item))
