@@ -124,9 +124,42 @@ In order to access your SDR as non-root user, install the according udev rules. 
 
 ### Windows
 
+#### Using pip
 ```bash
 pip install urh-ng
 ```
+
+#### Building from source
+The build scripts in [`data/windows`](data/windows) produce an installer and a portable zip. Both bundle native support
+for HackRF, RTL-SDR, AirSpy, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay and HydraSDR.
+
+```powershell
+git clone https://github.com/PentHertz/urh-ng.git
+cd urh-ng
+# One time: Python 3.13, VS 2022 Build Tools (C++), Inno Setup 6, Git via winget
+powershell -ExecutionPolicy Bypass -File data\windows\install_toolchain.ps1
+# Open a new terminal, then build
+powershell -ExecutionPolicy Bypass -File data\windows\build_windows.ps1
+```
+
+Outputs:
+- `dist\Universal.Radio.Hacker-<version>-x64.exe`: installer
+- `dist\URH-NG-<version>-x64-portable.zip`: portable version, unzip and run `urh.exe`
+- `pyinstaller\urh\`: the unpacked application (`urh.exe`, `urh_debug.exe` with a console, `urh_cli.exe`)
+
+Harogic and Signal Hound need their vendor Windows SDKs. Pass them with `-HarogicSdkDir <dir>` and `-SignalHoundSdkDir <dir>`.
+See [BUILD_WINDOWS.md](data/windows/BUILD_WINDOWS.md) for all options.
+
+#### Running
+- Installer: start **Universal Radio Hacker** from the Start menu.
+- Portable: run `urh.exe`. To see the logs, run `urh_debug.exe` instead.
+- From the build tree, without packaging:
+  ```powershell
+  $env:PYTHONPATH = "src"
+  .venv\Scripts\python.exe src\urh\main.py
+  ```
+
+USB SDRs need a WinUSB driver, installed for example with [Zadig](https://zadig.akeo.ie/).
 
 If you get an error about missing `api-ms-win-crt-runtime-l1-1-0.dll`, run Windows Update or install [KB2999226](https://support.microsoft.com/en-us/help/2999226/update-for-universal-c-runtime-in-windows).
 
