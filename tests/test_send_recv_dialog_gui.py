@@ -18,6 +18,10 @@ from urh.controller.dialogs.ContinuousSendDialog import ContinuousSendDialog
 from urh.controller.dialogs.ReceiveDialog import ReceiveDialog
 from urh.controller.dialogs.SendDialog import SendDialog
 from urh.controller.dialogs.SpectrumDialogController import SpectrumDialogController
+from urh.controller.widgets.DeviceSettingsWidget import (
+    DeviceSettingsWidget,
+    LAST_RX_DEVICE_KEY,
+)
 from urh.dev.BackendHandler import BackendContainer, Backends
 from urh.plugins.NetworkSDRInterface.NetworkSDRInterfacePlugin import (
     NetworkSDRInterfacePlugin,
@@ -517,3 +521,47 @@ class TestSendRecvDialog(QtTestCase):
         QApplication.processEvents()
         QTest.qWait(100)
         self.assertTrue(True)
+
+    def test_remember_last_rx_device(self):
+        original_value = settings.read(LAST_RX_DEVICE_KEY, "", str)
+        try:
+            widget = DeviceSettingsWidget(
+                self.form.project_manager, is_tx=False, remember_device=True
+            )
+            cb_device = widget.ui.cbDevice
+            index = cb_device.findText(NetworkSDRInterfacePlugin.NETWORK_SDR_NAME)
+            self.assertGreaterEqual(index, 0)
+            cb_device.setCurrentIndex(index)
+            cb_device.activated.emit(index)
+            self.assertEqual(
+                settings.read(LAST_RX_DEVICE_KEY, "", str),
+                NetworkSDRInterfacePlugin.NETWORK_SDR_NAME,
+            )
+            widget.close()
+
+            self.form.project_manager.device_conf["name"] = "USRP"
+            for remember_device in (True, False):
+                widget = DeviceSettingsWidget(
+                    self.form.project_manager,
+                    is_tx=False,
+                    remember_device=remember_device,
+                )
+                restored = (
+                    widget.ui.cbDevice.currentText()
+                    == NetworkSDRInterfacePlugin.NETWORK_SDR_NAME
+                )
+                if remember_device:
+                    self.assertTrue(restored)
+                elif widget.ui.cbDevice.findText("USRP") >= 0:
+                    self.assertFalse(restored)
+                widget.close()
+
+            # An unavailable saved device falls back to the project device
+            settings.write(LAST_RX_DEVICE_KEY, "Not an SDR")
+            widget = DeviceSettingsWidget(
+                self.form.project_manager, is_tx=False, remember_device=True
+            )
+            self.assertNotEqual(widget.ui.cbDevice.currentText(), "Not an SDR")
+            widget.close()
+        finally:
+            settings.write(LAST_RX_DEVICE_KEY, original_value)
