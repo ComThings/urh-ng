@@ -1,3 +1,4 @@
+import threading
 from statistics import median
 
 import numpy as np
@@ -14,6 +15,7 @@ from urh.plugins.NetworkSDRInterface.NetworkSDRInterfacePlugin import (
 )
 from urh.plugins.PluginManager import PluginManager
 from urh.ui.ui_send_recv_device_settings import Ui_FormDeviceSettings
+from urh.util.Logger import logger
 from urh.util.ProjectManager import ProjectManager
 
 LAST_RX_DEVICE_KEY = "last_rx_device_name"
@@ -23,6 +25,7 @@ class DeviceSettingsWidget(QWidget):
     selected_device_changed = pyqtSignal()
     gain_edited = pyqtSignal()
     device_parameters_changed = pyqtSignal(dict)
+    device_list_fetched = pyqtSignal(object, list)
 
     def __init__(
         self,
@@ -38,6 +41,7 @@ class DeviceSettingsWidget(QWidget):
         self.ui.setupUi(self)
 
         self.__device = None  # type: VirtualDevice
+        self.__fetching_device_list = False
 
         self.is_tx = is_tx
         self.is_rx = not is_tx
@@ -257,6 +261,7 @@ class DeviceSettingsWidget(QWidget):
         self.ui.btnRefreshDeviceIdentifier.clicked.connect(
             self.on_btn_refresh_device_identifier_clicked
         )
+        self.device_list_fetched.connect(self.on_device_list_fetched)
         self.ui.comboBoxDeviceIdentifier.currentIndexChanged.connect(
             self.on_combo_box_device_identifier_current_index_changed
         )
@@ -744,10 +749,41 @@ class DeviceSettingsWidget(QWidget):
 
     @pyqtSlot()
     def on_btn_refresh_device_identifier_clicked(self):
-        if self.device is None:
+        if self.device is None or self.__fetching_device_list:
             return
+        # USB enumeration takes seconds (e.g. RTL-SDR on Windows): run it off the GUI thread
+        self.__fetching_device_list = True
         self.ui.comboBoxDeviceIdentifier.clear()
-        self.ui.comboBoxDeviceIdentifier.addItems(self.device.get_device_list())
+        threading.Thread(
+            target=self.__fetch_device_list, args=(self.device,), daemon=True
+        ).start()
+
+    def __fetch_device_list(self, device: VirtualDevice):
+        """
+        Enumerate the devices in a worker thread and hand the result to the GUI thread.
+
+        :param device: device whose backend is enumerated
+        :return: None
+        """
+        try:
+            device_list = device.get_device_list()
+        except Exception as e:
+            logger.exception(e)
+            device_list = []
+
+        try:
+            self.device_list_fetched.emit(device, device_list)
+        except RuntimeError:
+            pass  # widget was deleted while enumerating
+
+    @pyqtSlot(object, list)
+    def on_device_list_fetched(self, device: VirtualDevice, device_list: list):
+        self.__fetching_device_list = False
+        if device is not self.device:
+            return  # another device was selected in the meantime
+
+        self.ui.comboBoxDeviceIdentifier.clear()
+        self.ui.comboBoxDeviceIdentifier.addItems(device_list)
 
     @pyqtSlot(bool)
     def on_check_box_bias_tee_clicked(self, checked: bool):
