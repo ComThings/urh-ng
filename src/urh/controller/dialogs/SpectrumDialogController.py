@@ -36,7 +36,10 @@ class SpectrumDialogController(SendRecvDialog):
         )
 
         self.graphics_view = self.ui.graphicsViewFFT
-        self.update_interval = 1
+        # update_view takes tens of ms (FFT, waterfall, time/constellation views, modulation
+        # detection). A 1 ms timer stays permanently overdue and, on Windows, starves input and
+        # paint events: the GUI freezes for many seconds after Start.
+        self.update_interval = 30
         self.ui.stackedWidget.setCurrentWidget(self.ui.page_spectrum)
         self.hide_receive_ui_items()
         self.hide_send_ui_items()
@@ -288,15 +291,18 @@ class SpectrumDialogController(SendRecvDialog):
                 # Peaks must be within 30dB of max and at least 2% of FFT width apart
                 peak_thr = fft_max_db - 30
                 min_dist = max(len(fft_db) // 50, 2)
+                mid = fft_db[1:-1]
+                candidates = (
+                    np.flatnonzero(
+                        (mid > fft_db[:-2]) & (mid > fft_db[2:]) & (mid > peak_thr)
+                    )
+                    + 1
+                )
+                # Candidates are ascending, so the closest accepted peak is the last one
                 peaks = []
-                for i in range(1, len(fft_db) - 1):
-                    if (
-                        fft_db[i] > fft_db[i - 1]
-                        and fft_db[i] > fft_db[i + 1]
-                        and fft_db[i] > peak_thr
-                    ):
-                        if all(abs(i - p) >= min_dist for p in peaks):
-                            peaks.append(i)
+                for i in candidates:
+                    if not peaks or i - peaks[-1] >= min_dist:
+                        peaks.append(i)
                 nfp = len(peaks)
 
             # ── Instantaneous frequency histogram ──
