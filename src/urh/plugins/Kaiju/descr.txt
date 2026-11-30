@@ -1,0 +1,7 @@
+This plugin sends demodulated messages to Kaiju, the rolling code analyzer of rolling.pandwarf.com, and shows the decoded remote (type, brand, model, serial number, sync counter, button, cipher, ...).
+
+Set your Kaiju API token in the settings below first. Find it in Kaiju: profile dropdown > My Profile > API token. API access depends on your Kaiju license plan.
+
+Then select messages in the Interpretation or Analysis tab, right click and choose "Send to Kaiju". The results appear in the Kaiju tab of the Analysis tab.
+
+Only analyze remotes you own or are authorized to operate.

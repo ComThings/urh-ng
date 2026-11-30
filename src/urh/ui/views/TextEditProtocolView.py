@@ -14,6 +14,8 @@ class TextEditProtocolView(QTextEdit):
         self.cur_view = 0
         self.participants = None  # type: list[Participant]
         self.messages = None  # type: list[Message]
+        self.protocol = None  # type: ProtocolAnalyzer
+        self.plugin_manager = None  # type: PluginManager
 
     @property
     def selected_text(self):
@@ -95,14 +97,8 @@ class TextEditProtocolView(QTextEdit):
         menu.addSeparator()
 
         self.participant_actions = {}
-        cursor = self.textCursor()
-        if self.participants and self.messages and not cursor.selection().isEmpty():
-            self.selected_messages = []
-            start_msg = self.toPlainText()[0 : cursor.selectionStart()].count("\n")
-            end_msg = self.toPlainText()[0 : cursor.selectionEnd()].count("\n") + 1
-            for i in range(start_msg, end_msg):
-                self.selected_messages.append(self.messages[i])
-
+        self.selected_messages = self.__messages_in_selection()
+        if self.participants and self.selected_messages:
             if len(self.selected_messages) == 1:
                 selected_msg = self.selected_messages[0]
             else:
@@ -146,7 +142,38 @@ class TextEditProtocolView(QTextEdit):
         line_wrap_action.setChecked(line_wrap)
         line_wrap_action.triggered.connect(self.on_line_wrap_action_triggered)
 
+        if self.plugin_manager is not None and self.selected_messages:
+            plugin_actions = []
+            for plugin in self.plugin_manager.protocol_plugins:
+                if plugin.enabled:
+                    act = plugin.get_interpretation_action(
+                        self, self.protocol, self.selected_messages, self.cur_view
+                    )
+                    if act is not None:
+                        plugin_actions.append(act)
+
+            if plugin_actions:
+                menu.addSeparator()
+                for act in plugin_actions:
+                    menu.addAction(act)
+
         return menu
+
+    def __messages_in_selection(self) -> list:
+        """
+        Return the messages whose lines are covered by the text selection.
+
+        :return: selected messages, empty if nothing is selected
+        :rtype: list of Message
+        """
+        cursor = self.textCursor()
+        if not self.messages or cursor.selection().isEmpty():
+            return []
+
+        text = self.toPlainText()
+        start_msg = text[0 : cursor.selectionStart()].count("\n")
+        end_msg = min(text[0 : cursor.selectionEnd()].count("\n") + 1, len(self.messages))
+        return [self.messages[i] for i in range(start_msg, end_msg)]
 
     def contextMenuEvent(self, event: QContextMenuEvent):
         menu = self.create_context_menu()

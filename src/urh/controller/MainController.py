@@ -62,6 +62,8 @@ class MainController(QMainWindow):
             project_manager=self.project_manager,
         )
         self.compare_frame_controller.ui.splitter.setSizes([1, 1000000])
+        for plugin in self.plugin_manager.installed_plugins:
+            plugin.set_analysis_tab_widget(self.compare_frame_controller.ui.tabWidget)
 
         self.ui.tab_protocol.layout().addWidget(self.compare_frame_controller)
 
@@ -449,6 +451,8 @@ class MainController(QMainWindow):
         signal.blockSignals(False)
 
         self.signal_protocol_dict[sig_frame] = pa
+        sig_frame.ui.txtEdProto.protocol = pa
+        sig_frame.ui.txtEdProto.plugin_manager = self.plugin_manager
 
         sig_frame.refresh_signal(draw_full_signal=True)
         sig_frame.refresh_signal_information(block=True)
