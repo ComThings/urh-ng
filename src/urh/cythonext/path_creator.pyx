@@ -112,6 +112,9 @@ cpdef array_to_QPath(np.int64_t[:] x, y):
     arr['x'] = x
     arr['y'] = np.negative(y)  # negate y since coordinate system is inverted
     arr['c'] = 1
+    # A path must start with a MoveTo element; Qt >= 6.12 rejects the stream
+    # (ReadCorruptData) and leaves the path empty otherwise
+    arr['c'][0] = 0
 
     path = QPainterPath()
     ds = QDataStream(buffer)
