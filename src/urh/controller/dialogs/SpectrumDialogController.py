@@ -1,3 +1,5 @@
+from collections import deque
+
 import numpy as np
 from PyQt6.QtCore import QTimer, pyqtSlot, Qt
 from PyQt6.QtGui import (
@@ -55,7 +57,11 @@ class SpectrumDialogController(SendRecvDialog):
         self.graphics_view.setScene(self.scene_manager.scene)
         self.graphics_view.scene_manager = self.scene_manager
 
-        self.ui.graphicsViewSpectrogram.setScene(QGraphicsScene())
+        spectrogram_scene = QGraphicsScene()
+        # Rows are only appended and dropped in order; the BSP index would be rebuilt
+        # repeatedly as the sliding scene rect moves (100-650 ms GUI stalls)
+        spectrogram_scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
+        self.ui.graphicsViewSpectrogram.setScene(spectrogram_scene)
         self.__clear_spectrogram()
 
         self._mod_counter = 0
@@ -158,11 +164,17 @@ class SpectrumDialogController(SendRecvDialog):
 
     # ── Spectrogram ──────────────────────────────────────────
 
+    # Waterfall history kept in the scene (rows); older rows are dropped to bound memory
+    SPECTROGRAM_HISTORY = 20 * Spectrogram.DEFAULT_FFT_WINDOW_SIZE
+
     def __clear_spectrogram(self):
         self.ui.graphicsViewSpectrogram.scene().clear()
         ws = Spectrogram.DEFAULT_FFT_WINDOW_SIZE
-        self.ui.graphicsViewSpectrogram.scene().setSceneRect(0, 0, ws, 20 * ws)
+        self.ui.graphicsViewSpectrogram.scene().setSceneRect(
+            0, 0, ws, self.SPECTROGRAM_HISTORY
+        )
         self.spectrogram_y_pos = 0
+        self._spectrogram_items = deque()
         self.ui.graphicsViewSpectrogram.fitInView(
             self.ui.graphicsViewSpectrogram.sceneRect()
         )
@@ -176,12 +188,22 @@ class SpectrumDialogController(SendRecvDialog):
         item = scene.addPixmap(pixmap)
         item.moveBy(0, self.spectrogram_y_pos)
         self.spectrogram_y_pos += pixmap.height()
-        if self.spectrogram_y_pos >= scene.sceneRect().height():
+        self._spectrogram_items.append(item)
+
+        top = self.spectrogram_y_pos - self.SPECTROGRAM_HISTORY
+        while self._spectrogram_items:
+            oldest = self._spectrogram_items[0]
+            if oldest.y() + oldest.pixmap().height() > top:
+                break
+            scene.removeItem(self._spectrogram_items.popleft())
+
+        if top > 0:
+            # Slide the visible window along with the newest rows
             scene.setSceneRect(
                 0,
-                0,
+                top,
                 Spectrogram.DEFAULT_FFT_WINDOW_SIZE,
-                self.spectrogram_y_pos,
+                self.SPECTROGRAM_HISTORY,
             )
             self.ui.graphicsViewSpectrogram.ensureVisible(item)
 
