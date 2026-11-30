@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>KaijuSettings</class>
+ <widget class="QFrame" name="KaijuSettings">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>460</width>
+    <height>420</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Frame</string>
+  </property>
+  <property name="frameShape">
+   <enum>QFrame::StyledPanel</enum>
+  </property>
+  <property name="frameShadow">
+   <enum>QFrame::Raised</enum>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QGroupBox" name="groupBoxServer">
+     <property name="title">
+      <string>Kaiju server</string>
+     </property>
+     <layout class="QFormLayout" name="formLayoutServer">
+      <item row="0" column="0">
+       <widget class="QLabel" name="labelUrl">
+        <property name="text">
+         <string>API URL:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QLineEdit" name="lineEditUrl">
+        <property name="toolTip">
+         <string>Base URL of the Kaiju API v1.</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="labelToken">
+        <property name="text">
+         <string>API token:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <layout class="QHBoxLayout" name="horizontalLayoutToken">
+        <item>
+         <widget class="QLineEdit" name="lineEditToken">
+          <property name="toolTip">
+           <string>Personal API token, copied from Kaiju: profile dropdown &gt; My Profile &gt; API token.</string>
+          </property>
+          <property name="echoMode">
+           <enum>QLineEdit::Password</enum>
+          </property>
+          <property name="placeholderText">
+           <string>Required</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="checkBoxShowToken">
+          <property name="text">
+           <string>Show</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="2" column="1">
+       <layout class="QHBoxLayout" name="horizontalLayoutTest">
+        <item>
+         <widget class="QPushButton" name="btnTestToken">
+          <property name="toolTip">
+           <string>Check that the server accepts the token. No analysis quota is used.</string>
+          </property>
+          <property name="text">
+           <string>Test connection</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="labelTestResult">
+          <property name="text">
+           <string/>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="horizontalSpacerTest">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="groupBoxData">
+     <property name="title">
+      <string>Data sent</string>
+     </property>
+     <layout class="QFormLayout" name="formLayoutData">
+      <item row="0" column="0">
+       <widget class="QLabel" name="labelFormat">
+        <property name="text">
+         <string>Format:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="comboBoxFormat">
+        <property name="toolTip">
+         <string>&lt;p&gt;&lt;b&gt;Bits:&lt;/b&gt; demodulated symbols, one character per symbol.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Hex:&lt;/b&gt; the same symbols in hex.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Pulse durations:&lt;/b&gt; signed level durations in µs computed from the signal, needs the sample rate of the signal.&lt;/p&gt;</string>
+        </property>
+        <item>
+         <property name="text">
+          <string>Bits (rawBitStream)</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Hex (rawHexStream)</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Pulse durations (rawDurationStream)</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="1" column="0" colspan="2">
+       <widget class="QCheckBox" name="checkBoxDecoded">
+        <property name="toolTip">
+         <string>Send the bits after the decoding selected in URH (e.g. Manchester) instead of the demodulated symbols. Kaiju decodes the line coding itself, so keep it unchecked unless you know the remote.</string>
+        </property>
+        <property name="text">
+         <string>Send decoded bits instead of demodulated symbols</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QCheckBox" name="checkBoxOneRequestPerMessage">
+        <property name="toolTip">
+         <string>Unchecked: the selected messages are sent together in one request, Kaiju sees them as repeated codewords.
+Checked: each selected message is analyzed on its own.</string>
+        </property>
+        <property name="text">
+         <string>Send one request per message</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0" colspan="2">
+       <widget class="QCheckBox" name="checkBoxRfParameters">
+        <property name="toolTip">
+         <string>Add the frequency, the symbol rate and the modulation of the signal to the request.</string>
+        </property>
+        <property name="text">
+         <string>Send RF parameters</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="labelFrequency">
+        <property name="text">
+         <string>Frequency:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QDoubleSpinBox" name="spinBoxFrequency">
+        <property name="toolTip">
+         <string>Capture frequency sent to Kaiju. Auto uses the frequency of the project. Kaiju accepts 100 MHz to 950 MHz, other values are not sent.</string>
+        </property>
+        <property name="specialValueText">
+         <string>Auto (project frequency)</string>
+        </property>
+        <property name="suffix">
+         <string> MHz</string>
+        </property>
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="maximum">
+         <double>950.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="groupBoxPolling">
+     <property name="title">
+      <string>Result polling</string>
+     </property>
+     <layout class="QFormLayout" name="formLayoutPolling">
+      <item row="0" column="0">
+       <widget class="QLabel" name="labelPollInterval">
+        <property name="text">
+         <string>Poll interval:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="spinBoxPollInterval">
+        <property name="suffix">
+         <string> s</string>
+        </property>
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="minimum">
+         <double>0.500000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>60.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.500000000000000</double>
+        </property>
+        <property name="value">
+         <double>1.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="labelTimeout">
+        <property name="text">
+         <string>Timeout:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QSpinBox" name="spinBoxTimeout">
+        <property name="toolTip">
+         <string>Stop polling a task after this delay.</string>
+        </property>
+        <property name="suffix">
+         <string> s</string>
+        </property>
+        <property name="minimum">
+         <number>10</number>
+        </property>
+        <property name="maximum">
+         <number>3600</number>
+        </property>
+        <property name="value">
+         <number>120</number>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>20</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

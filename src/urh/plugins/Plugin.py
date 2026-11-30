@@ -13,7 +13,7 @@ class Plugin(QObject):
 
     def __init__(self, name: str):
         super().__init__()
-        self.__enabled = Qt.CheckState.Unchecked
+        self.__enabled = False
         self.name = name
         self.plugin_path = ""
         self.description = ""
@@ -43,8 +43,12 @@ class Plugin(QObject):
 
     @enabled.setter
     def enabled(self, value: bool):
+        # PyQt6 enums are always truthy, so compare check states explicitly
+        if isinstance(value, Qt.CheckState):
+            value = value == Qt.CheckState.Checked
+        value = bool(value)
         if value != self.__enabled:
-            self.__enabled = Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
+            self.__enabled = value
             self.enabled_changed.emit()
 
     def load_description(self):
@@ -61,6 +65,17 @@ class Plugin(QObject):
     def create_connects(self):
         pass
 
+    def set_analysis_tab_widget(self, tab_widget):
+        """
+        Give the plugin access to the tab widget of the Analysis tab, so it can add its own tab.
+        The default implementation ignores it.
+
+        :param tab_widget: tab widget of the Analysis tab
+        :type tab_widget: QTabWidget
+        :return: None
+        """
+        pass
+
 
 class ProtocolPlugin(Plugin):
     def __init__(self, name: str):
@@ -75,6 +90,23 @@ class ProtocolPlugin(Plugin):
         :type groups: list of ProtocolGroups
         """
         raise NotImplementedError("Abstract Method.")
+
+    def get_interpretation_action(self, parent, protocol, messages: list, view: int):
+        """
+        Return the context menu action of the plugin for the demodulated data of the Interpretation tab.
+        The default implementation returns None, so the plugin has no entry in this menu.
+
+        :param parent: text view showing the demodulated data
+        :type parent: QTextEdit
+        :param protocol: protocol of the signal shown in the text view
+        :type protocol: ProtocolAnalyzer
+        :param messages: messages covered by the text selection
+        :type messages: list of Message
+        :param view: current view of the data (0 = bits, 1 = hex, 2 = ASCII)
+        :return: the action to add to the context menu, or None
+        :rtype: QAction | None
+        """
+        return None
 
 
 class SDRPlugin(Plugin):
