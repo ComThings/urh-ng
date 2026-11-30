@@ -16,6 +16,8 @@ from urh.plugins.PluginManager import PluginManager
 from urh.ui.ui_send_recv_device_settings import Ui_FormDeviceSettings
 from urh.util.ProjectManager import ProjectManager
 
+LAST_RX_DEVICE_KEY = "last_rx_device_name"
+
 
 class DeviceSettingsWidget(QWidget):
     selected_device_changed = pyqtSignal()
@@ -29,6 +31,7 @@ class DeviceSettingsWidget(QWidget):
         backend_handler: BackendHandler = None,
         continuous_send_mode=False,
         parent=None,
+        remember_device=False,
     ):
         super().__init__(parent)
         self.ui = Ui_FormDeviceSettings()
@@ -38,6 +41,8 @@ class DeviceSettingsWidget(QWidget):
 
         self.is_tx = is_tx
         self.is_rx = not is_tx
+        # Restore and persist the last RX device selected by the user
+        self.remember_device = remember_device and self.is_rx
         if backend_handler is None:
             self.backend_handler = BackendHandler()
         else:
@@ -54,7 +59,12 @@ class DeviceSettingsWidget(QWidget):
         self.ui.cbDevice.clear()
         items = self.get_devices_for_combobox(continuous_send_mode)
         self.ui.cbDevice.addItems(items)
-        self.bootstrap(project_manager.device_conf, enforce_default=True)
+        device_conf = project_manager.device_conf
+        if self.remember_device:
+            last_device = settings.read(LAST_RX_DEVICE_KEY, "", str)
+            if last_device and self.ui.cbDevice.findText(last_device) >= 0:
+                device_conf = dict(device_conf, name=last_device)
+        self.bootstrap(device_conf, enforce_default=True)
 
         self.ui.btnLockBWSR.setChecked(self.bw_sr_are_locked)
         self.on_btn_lock_bw_sr_clicked()
@@ -237,6 +247,9 @@ class DeviceSettingsWidget(QWidget):
         self.ui.cbDevice.currentIndexChanged.connect(
             self.on_cb_device_current_index_changed
         )
+        if self.remember_device:
+            # activated is only emitted on user selection, not on setCurrentText
+            self.ui.cbDevice.activated.connect(self.on_cb_device_activated)
 
         self.ui.spinBoxNRepeat.editingFinished.connect(self.on_num_repeats_changed)
         self.ui.btnLockBWSR.clicked.connect(self.on_btn_lock_bw_sr_clicked)
@@ -720,6 +733,14 @@ class DeviceSettingsWidget(QWidget):
     @pyqtSlot()
     def on_cb_device_current_index_changed(self):
         self.update_for_new_device(overwrite_settings=True)
+
+    @pyqtSlot(int)
+    def on_cb_device_activated(self, index: int):
+        """Persist the user-selected RX device so the next RX dialog restores it.
+
+        :param index: index of the activated entry in the device combobox
+        """
+        settings.write(LAST_RX_DEVICE_KEY, self.ui.cbDevice.itemText(index))
 
     @pyqtSlot()
     def on_btn_refresh_device_identifier_clicked(self):

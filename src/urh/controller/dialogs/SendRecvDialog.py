@@ -61,6 +61,7 @@ class SendRecvDialog(QDialog):
             is_tx,
             backend_handler=self.backend_handler,
             continuous_send_mode=continuous_send_mode,
+            remember_device=not testing_mode,
         )
         self.ui.scrollAreaWidgetContents_2.layout().insertWidget(
             0, self.device_settings_widget
