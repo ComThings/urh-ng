@@ -31,7 +31,8 @@ def run_pyinstaller(cmd_list: list, env: list = None):
 
 
 if __name__ == "__main__":
-    cmd = ["pyinstaller", "--clean"]
+    # UPX corrupts Qt and SDR driver DLLs; never use it even when found on PATH
+    cmd = ["pyinstaller", "--clean", "--noupx"]
     if sys.platform == "darwin":
         cmd.append("--onefile")
 

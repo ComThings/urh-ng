@@ -13,6 +13,8 @@ if sys.platform == "win32":
     print("Attempting to read", shared_lib_dir)
     if os.path.isdir(shared_lib_dir):
         os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + shared_lib_dir
+        # Python >= 3.8 ignores PATH when resolving extension module DLL dependencies
+        os.add_dll_directory(shared_lib_dir)
         print("PATH updated")
 
 # SDRs that require proprietary/external SDKs not available in

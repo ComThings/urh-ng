@@ -29,6 +29,10 @@ MANIFEST
 # PyInstaller
 *.manifest
 *.spec
+/pyinstaller/
+/urh_build/
+/urh_cli_build/
+/urh_debug_build/
 
 # Installer logs
 pip-log.txt
