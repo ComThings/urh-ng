@@ -18,6 +18,7 @@ class EpicGraphicView(EditableGraphicView):
         super().__init__(parent)
 
         self.save_enabled = True
+        self.plugin_manager = None  # type: PluginManager
         self.create_new_signal_enabled = True
         self.participants_assign_enabled = True
         self.cache_qad = True
@@ -52,6 +53,71 @@ class EpicGraphicView(EditableGraphicView):
             return self.protocol.messages[sb : eb + 1]
         else:
             return []
+
+    @property
+    def messages(self) -> list:
+        """
+        :return: messages of the signal, empty before demodulation
+        :rtype: list of Message
+        """
+        return self.protocol.messages if self.protocol is not None else []
+
+    def selected_bit_ranges(self) -> list:
+        """
+        Return the bits whose samples are in the selection, message by message.
+        A bit counts as selected when it starts inside the selection.
+
+        :return: (message index, first bit, end bit excluded, pause selected) for each message with selected bits.
+                 The pause counts as selected when the selection goes past the last bit of the message.
+        :rtype: list of tuple[int, int, int, bool]
+        """
+        if not self.something_is_selected or not self.messages:
+            return []
+        start = min(self.selection_area.start, self.selection_area.end)
+        end = max(self.selection_area.start, self.selection_area.end)
+
+        result = []
+        for i, msg in enumerate(self.messages):
+            positions = msg.bit_sample_pos
+            num_bits = len(msg.plain_bits)
+            if num_bits == 0 or len(positions) < num_bits + 1:
+                continue
+            first_bit = next((b for b in range(num_bits) if positions[b] >= start), num_bits)
+            end_bit = next((b for b in range(num_bits) if positions[b] >= end), num_bits)
+            if end_bit > first_bit:
+                result.append((i, first_bit, end_bit, end_bit == num_bits and end > positions[num_bits]))
+        return result
+
+    def create_context_menu(self):
+        menu = super().create_context_menu()
+        ranges = self.selected_bit_ranges()
+        if self.plugin_manager is None or self.protocol is None or not ranges:
+            return menu
+
+        selected_messages = [self.messages[i] for i, _, _, _ in ranges]
+        plugin_actions = []
+        for plugin in self.plugin_manager.protocol_plugins:
+            if plugin.enabled:
+                act = plugin.get_interpretation_action(self, self.protocol, selected_messages, 0)
+                if isinstance(act, list):
+                    plugin_actions.extend(act)
+                elif act is not None:
+                    plugin_actions.append(act)
+        if not plugin_actions:
+            return menu
+
+        # Before the separator of the undo and redo actions
+        actions = menu.actions()
+        anchor = None
+        if self.undo_action in actions and actions.index(self.undo_action) > 0:
+            anchor = actions[actions.index(self.undo_action) - 1]
+        if anchor is None:
+            menu.addSeparator()
+            menu.addActions(plugin_actions)
+        else:
+            menu.insertSeparator(anchor)
+            menu.insertActions(anchor, plugin_actions)
+        return menu
 
     def is_pos_in_separea(self, pos: QPoint):
         if self.scene_type != 1:

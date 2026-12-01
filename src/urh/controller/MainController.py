@@ -454,6 +454,7 @@ class MainController(QMainWindow):
         self.signal_protocol_dict[sig_frame] = pa
         sig_frame.ui.txtEdProto.protocol = pa
         sig_frame.ui.txtEdProto.plugin_manager = self.plugin_manager
+        sig_frame.ui.gvSignal.plugin_manager = self.plugin_manager
 
         sig_frame.refresh_signal(draw_full_signal=True)
         sig_frame.refresh_signal_information(block=True)
