@@ -1,8 +1,8 @@
 import threading
 
-from PyQt6.QtCore import pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import QLineEdit, QMessageBox
+from PyQt6.QtWidgets import QDockWidget, QLineEdit, QMessageBox
 
 from urh.plugins.Kaiju import KaijuPayload
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
@@ -21,6 +21,7 @@ class KaijuPlugin(ProtocolPlugin):
 
     def __init__(self):
         super().__init__(name="Kaiju")
+        self.icon_file = "kaiju.png"
 
         self.url = self.qsettings.value("url", DEFAULT_URL, type=str)
         self.token = self.qsettings.value("token", "", type=str)
@@ -40,7 +41,8 @@ class KaijuPlugin(ProtocolPlugin):
         self.poll_interval = self.qsettings.value("poll_interval", 1.0, type=float)
         self.timeout = self.qsettings.value("timeout", 120, type=int)
 
-        self.analysis_tab_widget = None
+        self.main_window = None
+        self.dock = None  # type: QDockWidget
         self.results_widget = None  # type: KaijuResultsWidget
 
         self.token_checked.connect(self.on_token_checked)
@@ -204,26 +206,124 @@ class KaijuPlugin(ProtocolPlugin):
 
     # endregion
 
-    # region Analysis tab
+    # region Dock
 
-    def set_analysis_tab_widget(self, tab_widget):
-        self.analysis_tab_widget = tab_widget
+    def set_main_window(self, main_window):
+        self.main_window = main_window
         self.on_enabled_changed()
 
     @pyqtSlot()
     def on_enabled_changed(self):
-        if self.analysis_tab_widget is None:
+        if self.main_window is None:
             return
 
-        if self.enabled and self.results_widget is None:
-            self.results_widget = KaijuResultsWidget(job_factory=self.create_job)
-            self.analysis_tab_widget.addTab(self.results_widget, "Kaiju")
-        elif not self.enabled and self.results_widget is not None:
-            index = self.analysis_tab_widget.indexOf(self.results_widget)
-            if index != -1:
-                self.analysis_tab_widget.removeTab(index)
-            self.results_widget.deleteLater()
-            self.results_widget = None
+        if self.enabled and self.dock is None:
+            self.__create_dock()
+        elif not self.enabled and self.dock is not None:
+            self.__remove_dock()
+
+    def __create_dock(self):
+        """
+        Add the Kaiju dock at the bottom of the main window and its toggle action to the Edit menu.
+
+        :return: None
+        """
+        self.results_widget = KaijuResultsWidget(
+            job_factory=self.create_job,
+            go_to_messages=self.go_to_messages,
+        )
+        self.dock = QDockWidget("Kaiju", self.main_window)
+        self.dock.setObjectName("dockKaiju")
+        self.dock.setWindowIcon(self.icon)
+        self.dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
+        self.dock.setWidget(self.results_widget)
+        self.main_window.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock)
+
+        action = self.dock.toggleViewAction()
+        action.setIcon(self.icon)
+        action.setText("Kaiju panel")
+        action.setToolTip("Show or hide the results of the Kaiju rolling code analyzer")
+        menu = self.__view_menu()
+        if menu is not None:
+            # After Show file tree and Fullscreen, the other actions showing parts of the window
+            anchor = getattr(self.main_window.ui, "actionFullscreen_mode", None)
+            actions = menu.actions()
+            if anchor in actions and actions.index(anchor) + 1 < len(actions):
+                menu.insertAction(actions[actions.index(anchor) + 1], action)
+            else:
+                menu.addAction(action)
+
+    def __remove_dock(self):
+        """
+        Remove the Kaiju dock and its toggle action, stop following its jobs.
+
+        :return: None
+        """
+        for job in self.results_widget.jobs:
+            job.cancel()
+        menu = self.__view_menu()
+        if menu is not None:
+            menu.removeAction(self.dock.toggleViewAction())
+        self.main_window.removeDockWidget(self.dock)
+        self.dock.deleteLater()
+        self.dock = None
+        self.results_widget = None
+
+    def __view_menu(self):
+        """
+        Return the menu holding the actions showing parts of the main window. URH has no View menu,
+        Show file tree and Fullscreen are in the Edit menu.
+
+        :return: the menu, None if the main window has none
+        :rtype: QMenu | None
+        """
+        return getattr(getattr(self.main_window, "ui", None), "menuEdit", None)
+
+    def show_dock(self):
+        """
+        Show the Kaiju dock and bring it to the front.
+
+        :return: None
+        """
+        if self.dock is None:
+            return
+        self.dock.show()
+        self.dock.raise_()
+
+    def go_to_messages(self, messages: list) -> bool:
+        """
+        Select messages in the protocol table of the Analysis tab and show this tab.
+
+        :param messages: messages to select
+        :type messages: list of Message
+        :return: False if none of the messages is shown in the Analysis tab
+        """
+        controller = getattr(self.main_window, "compare_frame_controller", None)
+        if controller is None:
+            return False
+        shown = controller.proto_analyzer.messages
+        rows = [i for i, msg in enumerate(shown) if any(msg is m for m in messages)]
+        if not rows:
+            return False
+
+        ui = getattr(self.main_window, "ui", None)
+        if ui is not None and hasattr(ui, "tab_protocol"):
+            ui.tabWidget.setCurrentWidget(ui.tab_protocol)
+
+        table = controller.ui.tblViewProtocol
+        model = table.model()
+        last_column = max(model.columnCount() - 1, 0)
+        selection = QItemSelection()
+        for row in rows:
+            selection.select(model.index(row, 0), model.index(row, last_column))
+        table.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        table.scrollTo(model.index(rows[0], 0))
+        table.setFocus()
+        return True
 
     # endregion
 
@@ -285,14 +385,14 @@ class KaijuPlugin(ProtocolPlugin):
         """
         n = len(messages)
         text = "Send {} message{} to Kaiju".format(n, "s" if n > 1 else "")
-        action = QAction(text, parent)
+        action = QAction(self.icon, text, parent)
         action.setToolTip("Analyze the selected messages with the Kaiju rolling code analyzer")
         action.triggered.connect(lambda: self.send(parent, messages, protocols))
         return action
 
     def send(self, parent, messages: list, protocols: list):
         """
-        Send messages to Kaiju and show the results in the Kaiju tab of the Analysis tab.
+        Send messages to Kaiju and show the results in the Kaiju dock.
 
         :param parent: widget the request comes from, used for message boxes
         :param messages: messages to send
@@ -336,16 +436,13 @@ class KaijuPlugin(ProtocolPlugin):
             job = self.create_job(body)
             source = self.__describe([messages[i] for i in group], [protocols[i] for i in group])
             if self.results_widget is not None:
-                self.results_widget.add_job(job, source)
+                self.results_widget.add_job(job, source, [messages[i] for i in group])
             job.start()
             jobs.append(job)
 
-        if self.results_widget is not None:
-            self.analysis_tab_widget.setCurrentWidget(self.results_widget)
+        self.show_dock()
         if hasattr(main_window, "statusBar"):
-            main_window.statusBar().showMessage(
-                "Sent to Kaiju, results in the Kaiju tab of the Analysis tab.", 5000
-            )
+            main_window.statusBar().showMessage("Sent to Kaiju, results in the Kaiju panel.", 5000)
         return jobs
 
     @staticmethod
