@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import unittest
@@ -6,12 +7,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from unittest import mock
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from tests.QtTestCase import QtTestCase
 from urh.plugins.Kaiju import KaijuPayload
+from urh.plugins.Kaiju import KaijuPlugin as KaijuPluginModule
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
 from urh.plugins.Kaiju.KaijuPlugin import KaijuPlugin
+from urh.plugins.Kaiju.KaijuResultsWidget import (
+    COLUMN_BRAND_MODEL,
+    COLUMN_CIPHER,
+    COLUMN_SERIAL,
+    COLUMN_SOURCE,
+    COLUMN_STATUS,
+    HIDDEN_COLUMNS,
+)
 from urh.signalprocessing.Message import Message
 from urh.signalprocessing.MessageType import MessageType
 
@@ -21,6 +32,8 @@ SLOW_TASK_ID = "11111111-2222-3333-4444-555555555555"  # never ends
 OTHER_TASK_ID = "d7565a1c-5151-4b8c-b753-88e7bbba5930"  # already finished
 
 REMOTE_DATA = {
+    "name": "Erone TX26",
+    "manufacturerCodeId": 42,
     "type": "Gate Opener",
     "brand": "Erone",
     "model": "TX26",
@@ -31,6 +44,7 @@ REMOTE_DATA = {
     "encoder": "PWM 198",
     "rollingCodePossible": {"eligible": True, "message": "Rolling codes generation is available."},
 }
+RX_TX_CONFIG = {"frequency": 433920000, "samplingRate": 4000, "modulationName": "ASK/OOK", "rawBitStream": "1011"}
 
 
 class FakeKaijuHandler(BaseHTTPRequestHandler):
@@ -91,7 +105,15 @@ class FakeKaijuHandler(BaseHTTPRequestHandler):
                 {"id": OTHER_TASK_ID, "status": "finished", "progress": 100, "complete": True, "endedAt": "x"},
             )
         elif self.path == "/api/v1/device/" + TASK_ID:
-            self.__reply(200, {"task": {"id": TASK_ID}, "generatedTxConfig": None, "remoteData": REMOTE_DATA})
+            self.__reply(
+                200,
+                {
+                    "task": {"id": TASK_ID},
+                    "generatedTxConfig": None,
+                    "rxTxConfig": RX_TX_CONFIG,
+                    "remoteData": REMOTE_DATA,
+                },
+            )
         elif self.path == "/api/v1/device/" + OTHER_TASK_ID:
             self.__reply(200, {"task": {"id": OTHER_TASK_ID}, "remoteData": dict(REMOTE_DATA, brand="Nice")})
         else:
@@ -201,6 +223,7 @@ class TestKaijuPluginGUI(QtTestCase):
         self.cframe = self.form.compare_frame_controller
 
         self.plugin = KaijuPlugin()
+        self.plugin.plugin_path = os.path.dirname(os.path.realpath(KaijuPluginModule.__file__))
         self.plugin.url = self.server.url
         self.plugin.token = TOKEN
         self.plugin.data_format = KaijuPayload.FORMAT_BITS
@@ -211,9 +234,10 @@ class TestKaijuPluginGUI(QtTestCase):
         self.plugin.poll_interval = 0.5
         self.plugin.timeout = 20
         self.plugin.enabled = True
-        self.plugin.set_analysis_tab_widget(self.cframe.ui.tabWidget)
+        self.plugin.set_main_window(self.form)
 
     def tearDown(self):
+        self.plugin.enabled = False
         self.server.stop()
         super().tearDown()
 
@@ -224,14 +248,28 @@ class TestKaijuPluginGUI(QtTestCase):
             time.sleep(0.05)
         QApplication.processEvents()
 
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 20
+        while not condition() and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        QApplication.processEvents()
+
+    def send_message(self, row: int = 1) -> list:
+        table = self.cframe.ui.tblViewProtocol
+        jobs = self.plugin.send(table, [self.cframe.proto_analyzer.messages[row]], [self.cframe.protocol_list[0]])
+        self.wait_for_jobs(jobs)
+        return jobs
+
     def test_send_from_analysis_tab(self):
         self.assertIsNotNone(self.plugin.results_widget)
-        self.assertNotEqual(self.cframe.ui.tabWidget.indexOf(self.plugin.results_widget), -1)
+        self.plugin.dock.hide()
 
         table = self.cframe.ui.tblViewProtocol
         table.selectRow(1)
         action = self.plugin.get_action(table, None, table.selection_range(), self.cframe.proto_analyzer, 0)
         self.assertEqual(action.text(), "Send 1 message to Kaiju")
+        self.assertFalse(action.icon().isNull())
 
         messages = [self.cframe.proto_analyzer.messages[1]]
         jobs = self.plugin.send(table, messages, [self.cframe.protocol_list[0]])
@@ -241,11 +279,14 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertEqual(self.server.requests[0]["rawBitStream"], messages[0].plain_bits_str)
         self.assertEqual(self.server.requests[0]["frequency"], int(self.form.project_manager.device_conf["frequency"]))
 
+        # Sending shows the dock
+        self.assertFalse(self.plugin.dock.isHidden())
         item = self.plugin.results_widget.tree_requests.topLevelItem(0)
-        self.assertEqual(item.text(2), "Decoded")
-        self.assertEqual(item.text(4), "Erone")
-        self.assertEqual(item.text(6), "0x000C630")
-        self.assertIn("#2", item.text(1))
+        self.assertEqual(item.text(COLUMN_STATUS), "Decoded")
+        self.assertEqual(item.text(COLUMN_BRAND_MODEL), "Erone TX26")
+        self.assertEqual(item.text(COLUMN_SERIAL), "0x000C630")
+        self.assertIn("#2", item.text(COLUMN_SOURCE))
+        self.assertEqual(self.plugin.results_widget.label_summary.text(), "1 requests - 1 decoded - 0 running")
 
     def test_send_from_interpretation_tab_one_request_per_message(self):
         self.plugin.one_request_per_message = True
@@ -264,29 +305,105 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertIn("rawDurationStream", self.server.requests[0])
         self.assertEqual(self.plugin.results_widget.tree_requests.topLevelItemCount(), 2)
 
-    def test_disable_removes_tab(self):
-        widget = self.plugin.results_widget
-        self.plugin.enabled = False
-        self.assertIsNone(self.plugin.results_widget)
-        self.assertEqual(self.cframe.ui.tabWidget.indexOf(widget), -1)
+    def test_dock_created_and_removed(self):
+        dock = self.plugin.dock
+        self.assertEqual(dock.objectName(), "dockKaiju")
+        self.assertIs(dock.widget(), self.plugin.results_widget)
+        self.assertEqual(self.form.dockWidgetArea(dock), Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.assertFalse(dock.windowIcon().isNull())
+        action = dock.toggleViewAction()
+        self.assertIn(action, self.form.ui.menuEdit.actions())
+        self.assertFalse(action.icon().isNull())
+        # No Kaiju tab in the Analysis tab any more
+        tab_widget = self.cframe.ui.tabWidget
+        self.assertNotIn("Kaiju", [tab_widget.tabText(i) for i in range(tab_widget.count())])
 
-    def wait_for(self, condition):
-        deadline = time.monotonic() + 20
-        while not condition() and time.monotonic() < deadline:
-            QApplication.processEvents()
-            time.sleep(0.05)
-        QApplication.processEvents()
+        self.plugin.enabled = False
+        self.assertIsNone(self.plugin.dock)
+        self.assertIsNone(self.plugin.results_widget)
+        self.assertNotIn(action, self.form.ui.menuEdit.actions())
+        self.assertEqual(self.form.dockWidgetArea(dock), Qt.DockWidgetArea.NoDockWidgetArea)
+
+        self.plugin.enabled = True
+        self.assertIsNotNone(self.plugin.dock)
+        self.assertIn(self.plugin.dock.toggleViewAction(), self.form.ui.menuEdit.actions())
+
+    def test_result_card(self):
+        self.send_message(1)
+        widget = self.plugin.results_widget
+        card = widget.result_card
+
+        self.assertEqual(card.label_title.text(), "Erone TX26")
+        self.assertIn("Gate Opener", card.label_subtitle.text())
+        self.assertIn("MFC id 42", card.label_subtitle.text())
+        self.assertEqual(card.label_badge.text(), "Decoded")
+        self.assertEqual(card.fields["serialNumberHex@remoteData"].value, "0x000C630")
+        self.assertEqual(card.fields["syncCounter@remoteData"].value, "560")
+        self.assertEqual(card.fields["frequency@rxTxConfig,generatedTxConfig"].value, "433.920 MHz")
+        self.assertEqual(card.fields["modulationName@rxTxConfig,generatedTxConfig"].value, "ASK/OOK")
+        # Missing values are shown as "-"
+        self.assertEqual(card.fields["fixedPartHex@remoteData"].label.full_text, "-")
+        self.assertFalse(card.fields["fixedPartHex@remoteData"].btn_copy.isEnabled())
+        self.assertEqual(card.task_id_field.value, TASK_ID)
+        self.assertIn("#2", card.label_source.full_text)
+        self.assertFalse(card.group_tpms.isVisibleTo(card))
+
+        # Raw JSON and Request tabs
+        raw_keys = [widget.tree_details.topLevelItem(i).text(0) for i in range(widget.tree_details.topLevelItemCount())]
+        self.assertIn("remoteData", raw_keys)
+        request_values = {
+            widget.tree_request_body.topLevelItem(i).text(0): widget.tree_request_body.topLevelItem(i).text(1)
+            for i in range(widget.tree_request_body.topLevelItemCount())
+        }
+        self.assertEqual(
+            request_values["rawBitStream"], "{} chars".format(len(self.server.requests[0]["rawBitStream"]))
+        )
+
+        # Go to messages selects the sent message in the Analysis tab
+        table = self.cframe.ui.tblViewProtocol
+        table.clearSelection()
+        self.assertTrue(card.btn_go_to_messages.isEnabled())
+        card.btn_go_to_messages.click()
+        self.assertEqual(table.selected_rows, [1])
+
+    def test_tpms_result(self):
+        card = self.plugin.results_widget.result_card
+        card.show_result(
+            {
+                "request": None,
+                "task": {"complete": True},
+                "device": {"tpmsData": {"brand": "Schrader", "pressure": 2.4, "dataHex": ""}},
+            }
+        )
+        self.assertTrue(card.group_tpms.isVisibleTo(card))
+        self.assertFalse(card.groups[0].isVisibleTo(card))
+        self.assertEqual(card.group_tpms.layout().rowCount(), 3)
+        self.assertEqual(card.label_title.text(), "Schrader")
+
+    def test_hidden_columns_menu(self):
+        widget = self.plugin.results_widget
+        tree = widget.tree_requests
+        for column in HIDDEN_COLUMNS:
+            self.assertTrue(tree.isColumnHidden(column))
+        self.assertFalse(tree.isColumnHidden(COLUMN_SERIAL))
+
+        actions = widget.create_header_menu().actions()
+        self.assertFalse(actions[COLUMN_CIPHER].isChecked())
+        actions[COLUMN_CIPHER].setChecked(True)
+        self.assertFalse(tree.isColumnHidden(COLUMN_CIPHER))
+        actions[COLUMN_SERIAL].setChecked(False)
+        self.assertTrue(tree.isColumnHidden(COLUMN_SERIAL))
 
     def test_stop_polling_and_poll_another_task_id(self):
         widget = self.plugin.results_widget
         job = widget.poll_task_id(SLOW_TASK_ID)
         item = widget.tree_requests.topLevelItem(0)
-        self.wait_for(lambda: item.text(2).startswith("started"))
+        self.wait_for(lambda: item.text(COLUMN_STATUS).startswith("started"))
         self.assertTrue(widget.btn_stop.isEnabled())
 
         widget.btn_stop.click()
         self.wait_for_jobs([job])
-        self.assertEqual(item.text(2), "Stopped")
+        self.assertEqual(item.text(COLUMN_STATUS), "Stopped")
         self.assertFalse(widget.btn_stop.isEnabled())
 
         new_job = widget.poll_task_id(OTHER_TASK_ID, item)
@@ -294,15 +411,13 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertEqual(widget.tree_requests.topLevelItemCount(), 1)
         self.assertIs(widget.jobs[0], new_job)
         self.assertEqual(new_job.task_id, OTHER_TASK_ID)
-        self.assertEqual(item.text(2), "Decoded")
-        self.assertEqual(item.text(4), "Nice")
+        self.assertEqual(item.text(COLUMN_STATUS), "Decoded")
+        self.assertEqual(item.text(COLUMN_BRAND_MODEL), "Nice TX26")
         # Polling a task id never sends a new analysis request
         self.assertEqual(self.server.requests, [])
 
     def test_restart_sent_request_with_new_task_id(self):
-        table = self.cframe.ui.tblViewProtocol
-        jobs = self.plugin.send(table, [self.cframe.proto_analyzer.messages[0]], [self.cframe.protocol_list[0]])
-        self.wait_for_jobs(jobs)
+        jobs = self.send_message(0)
         widget = self.plugin.results_widget
         item = widget.tree_requests.topLevelItem(0)
 
@@ -310,8 +425,10 @@ class TestKaijuPluginGUI(QtTestCase):
             new_job = widget.ask_task_id(item)
         self.wait_for_jobs([new_job])
         self.assertEqual(new_job.body, jobs[0].body)
-        self.assertEqual(item.text(4), "Nice")
+        self.assertEqual(item.text(COLUMN_BRAND_MODEL), "Nice TX26")
         self.assertEqual(len(self.server.requests), 1)
+        # The source of the request is kept, so Go to messages still works
+        self.assertTrue(widget.result_card.btn_go_to_messages.isEnabled())
 
         with mock.patch.object(QInputDialog, "getText", return_value=("not a task id", True)), mock.patch.object(
             QMessageBox, "warning"

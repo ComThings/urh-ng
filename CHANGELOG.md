@@ -4,6 +4,20 @@ All notable changes to URH-NG are documented here.
 
 ## [Unreleased]
 
+### Changed
+- Kaiju plugin: the results moved from a tab of the Analysis tab into a
+  "Kaiju" dock panel (bottom by default; movable, floatable, closable). You
+  can show or hide it with Edit > Kaiju panel. Sending messages shows the
+  panel. The panel has the request list on the left (Time, Status, Brand /
+  Model, Serial, Counter; the other columns can be shown with a right click
+  on the header) and on the right a "Result" card, a "Raw JSON" tree and a
+  "Request" tree. The card shows brand and model, a status badge, and
+  Identity, Rolling code and Radio / Crypto groups. Values
+  can be selected and copied. "Go to messages" selects the sent messages in
+  the Analysis tab.
+- The Kaiju icon is used for the dock, the "Send to Kaiju" actions and the
+  plugin list in Edit > Options > Plugins.
+
 ### Added
 - Plugin API: `Plugin.set_main_window()` gives plugins the main window, for
   example to add dock widgets. `Plugin.icon_file` / `Plugin.icon` give a
