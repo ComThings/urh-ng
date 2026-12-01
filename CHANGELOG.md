@@ -2,24 +2,28 @@
 
 All notable changes to URH-NG are documented here.
 
-## [Unreleased]
+## [0.0.3] - Kaiju Edition - 2026-12-01
 
-### Changed
-- Kaiju plugin: the results moved from a tab of the Analysis tab into a
-  "Kaiju" dock panel (bottom by default; movable, floatable, closable). You
-  can show or hide it with Edit > Kaiju panel. Sending messages shows the
-  panel. The panel has the request list on the left (Time, Status, Brand /
-  Model, Serial, Counter; the other columns can be shown with a right click
-  on the header) and on the right a "Result" card, a "Raw JSON" tree and a
-  "Request" tree. The card shows the remote picture, brand and model, a
+### Added
+- Kaiju plugin: send the messages selected in the Interpretation or Analysis
+  tab to the Kaiju rolling code analyzer (`analyze/detailed`) as bits, hex or
+  pulse durations, with the frequency, symbol rate and modulation. The task is
+  polled and the decoded remote (type, brand, model, serial number, sync
+  counter, button, cipher) is shown in the Kaiju panel. A settings panel holds
+  the API URL, the API token (with a connection test), the data format and
+  the polling options. Polling can be stopped and restarted with another task
+  id. Requests carry `"origin": "API URH-NG"`, so Kaiju can tell which client
+  sent them.
+- Kaiju panel: a "Kaiju" dock panel (bottom by default; movable, floatable,
+  closable), shown or hidden with Edit > Kaiju panel. Sending messages shows
+  the panel. The panel has the request list on the left (Time, Status,
+  Brand / Model, Serial, Counter; the other columns can be shown with a right
+  click on the header) and on the right a "Result" card, a "Raw JSON" tree
+  and a "Request" tree. The card shows the remote picture, brand and model, a
   status badge, and Identity, Rolling code and Radio / Crypto groups side by
   side. Values can be selected and copied. The source, the task id and the
   "Go to messages", "Open in Kaiju" and "Poll another task id..." buttons
   are next to the picture.
-- The Kaiju icon is used for the dock, the "Send to Kaiju" actions and the
-  plugin list in Edit > Options > Plugins.
-
-### Added
 - Kaiju plugin: you can send part of a message from the Interpretation tab.
   Select some bits (on one or more lines), right click and choose "Send
   selected N bits to Kaiju". Only those bits are sent; durations keep their
@@ -48,40 +52,52 @@ All notable changes to URH-NG are documented here.
   its messages in the Analysis tab. "Jump to the decode": clicking a message
   in the Analysis tab selects the latest request sent with it. The choices
   are saved in the plugin settings.
-- Kaiju icon: drawn in the text color on dark themes, where the black logo
-  was hard to see.
-- Plugin API: `ProtocolPlugin.get_interpretation_action()` can return a list
-  of actions. `TextEditProtocolView.selected_bit_ranges()` gives the bits
-  selected on each line.
 - Kaiju plugin: the remote picture (`remoteData.imageUrl`) is downloaded in a
   background thread. Only http/https URLs and `image/*` content are
   accepted, up to 5 MB. The API token is sent only to the Kaiju API host and
   is never forwarded on a redirect. Pictures are cached in memory and on
   disk. "Clear image cache" in the plugin settings empties the cache.
-- Plugin API: `Plugin.set_main_window()` gives plugins the main window, for
-  example to add dock widgets. `Plugin.icon_file` / `Plugin.icon` give a
-  plugin an icon, which the plugin list shows.
-- `ElidedLabel` takes an `elide_mode`.
-
-## [0.0.3] - Kaiju Edition - 2026-12-01
-
-### Added
-- Kaiju plugin: send the messages selected in the Interpretation or Analysis
-  tab to the Kaiju rolling code analyzer (`analyze/detailed`) as bits, hex or
-  pulse durations, with the frequency, symbol rate and modulation. The task is
-  polled and the decoded remote (type, brand, model, serial number, sync
-  counter, button, cipher) is shown in a Kaiju tab of the Analysis tab. A
-  settings panel holds the API URL, the API token (with a connection test),
-  the data format and the polling options. Polling can be stopped and
-  restarted with another task id.
+- Kaiju icon, drawn in the URH-NG highlight green (#00c88c) on every theme,
+  for the dock, the "Send to Kaiju" actions and the plugin list in
+  Edit > Options > Plugins.
+- Open, Open Folder, Save/Export, the Flipper `.sub` export and the CSV import
+  remember the last folder used across restarts. A folder that no longer
+  exists falls back to the home folder. Opening an archive remembers the
+  archive's folder, not the temporary extraction folder.
+- Capture, Spectrum Analyzer and Sniff windows restore the last used SDR
+  device.
+- Windows build: `build_windows.bat` installs the missing toolchain with
+  winget, fetches the SDR driver libraries, compiles the extensions with MSVC
+  and builds the installer (Inno Setup) and a portable zip. PyInstaller runs
+  are retried and the build stops when packaging fails. See
+  `data/windows/BUILD_WINDOWS.md`.
+- `run_dev.bat` runs URH-NG from the sources with the build venv, to test a
+  change on Windows without rebuilding the installer.
+- README: Windows build and run steps, Kaiju Rolling Code Analysis section.
 - Plugin API: `ProtocolPlugin.get_interpretation_action()` adds plugin actions
-  to the Interpretation text view, `Plugin.set_analysis_tab_widget()` lets a
-  plugin add a tab to the Analysis tab.
+  to the Interpretation text view and can return a list of actions.
+  `TextEditProtocolView.selected_bit_ranges()` gives the bits selected on each
+  line. `Plugin.set_main_window()` gives plugins the main window, for example
+  to add dock widgets. `Plugin.icon_file` / `Plugin.icon` give a plugin an
+  icon, which the plugin list shows.
+- `ElidedLabel` takes an `elide_mode`.
 
 ### Fixed
 - Plugins were always treated as enabled because `Plugin.enabled` returned a
   `Qt.CheckState`, which is always truthy in PyQt6. Disabled plugins no longer
   add menu entries or buttons.
+- Network SDR: the TCP receiver wrote the payload only after the client
+  closed the connection, and a payload larger than the receive buffer
+  (32768 samples in spectrum mode) raised a ValueError. Raw mode now writes
+  each received chunk as complete IQ samples, keeps incomplete trailing bytes
+  for the next chunk, and wraps to the start of the buffer when it is full.
+- Empty waveform paths with Qt 6.12: paths now start with a MoveTo element.
+- Spectrum analyzer GUI freezes: slower update timer and vectorized peak
+  search.
+- SDR device Refresh no longer freezes the window: devices are enumerated off
+  the GUI thread.
+- Spectrum analyzer waterfall history is bounded, which stops the unbounded
+  memory growth.
 
 ### Chores
 - Bumped version to `0.0.3`, named "Kaiju Edition" (shown in About and
