@@ -2,10 +2,11 @@ import json
 import time
 import uuid
 
-from PyQt6.QtCore import QSize, Qt, QUrl, pyqtSlot
-from PyQt6.QtGui import QAction, QBrush, QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QPointF, QSize, Qt, QUrl, pyqtSlot
+from PyQt6.QtGui import QAction, QBrush, QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -88,6 +89,36 @@ def status_icon(status: int) -> QIcon:
     return QIcon(pixmap)
 
 
+JUMP_ICON_SIZE = QSize(44, 16)
+
+
+def jump_icon(from_icon: QIcon, to_icon: QIcon, arrow_color: QColor) -> QIcon:
+    """
+    Draw an icon showing a jump from one thing to another: [from] -> [to].
+
+    :param from_icon: icon of the clicked thing
+    :param to_icon: icon of the thing jumped to
+    :param arrow_color: color of the arrow
+    :return: the icon, JUMP_ICON_SIZE wide
+    """
+    width, height = JUMP_ICON_SIZE.width(), JUMP_ICON_SIZE.height()
+    pixmap = QPixmap(JUMP_ICON_SIZE)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.drawPixmap(0, 0, from_icon.pixmap(height, height))
+    painter.drawPixmap(width - height, 0, to_icon.pixmap(height, height))
+    middle = height / 2
+    painter.setPen(QPen(arrow_color, 1.5))
+    painter.drawLine(QPointF(height + 2, middle), QPointF(width - height - 4, middle))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(arrow_color)
+    tip = width - height - 2
+    painter.drawPolygon(QPolygonF([QPointF(tip, middle), QPointF(tip - 5, middle - 4), QPointF(tip - 5, middle + 4)]))
+    painter.end()
+    return QIcon(pixmap)
+
+
 class RequestTreeWidget(QTreeWidget):
     """
     Request list drawing a hint while it is empty.
@@ -147,6 +178,8 @@ class KaijuResultsWidget(QWidget):
         self.go_to_messages = go_to_messages
         self.send_selection = send_selection
         self.result_url = result_url
+        # True while the current request is changed by code, so the selection does not jump to the messages
+        self.__selecting_by_code = False
         self.jobs = []  # type: list[KaijuJob]
         self.results = {}  # type: dict[KaijuJob, dict]
         # Description and sent messages of each job, kept apart from results as they are not JSON
@@ -181,6 +214,28 @@ class KaijuResultsWidget(QWidget):
             self.tr("Remove the finished requests from the list"),
         )
         self.label_summary = QLabel()
+
+        messages_icon = style.standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView)
+        arrow_color = self.palette().text().color()
+        self.chk_jump_to_messages = QCheckBox()
+        self.chk_jump_to_messages.setIcon(jump_icon(kaiju_icon(), messages_icon, arrow_color))
+        self.chk_jump_to_messages.setIconSize(JUMP_ICON_SIZE)
+        self.chk_jump_to_messages.setToolTip(
+            self.tr(
+                "Jump to the messages: clicking a request in the Kaiju panel selects "
+                "the messages it was sent from in the Analysis tab."
+            )
+        )
+        self.chk_jump_to_messages.setEnabled(go_to_messages is not None)
+        self.chk_jump_to_decode = QCheckBox()
+        self.chk_jump_to_decode.setIcon(jump_icon(messages_icon, kaiju_icon(), arrow_color))
+        self.chk_jump_to_decode.setIconSize(JUMP_ICON_SIZE)
+        self.chk_jump_to_decode.setToolTip(
+            self.tr(
+                "Jump to the decode: clicking a message in the Analysis tab selects "
+                "the latest Kaiju request sent with this message."
+            )
+        )
 
         self.tree_requests = RequestTreeWidget(
             self.tr("Select messages, right click and choose Send to Kaiju.")
@@ -230,6 +285,9 @@ class KaijuResultsWidget(QWidget):
         toolbar_layout.addWidget(self.btn_clear)
         toolbar_layout.addSpacing(10)
         toolbar_layout.addWidget(self.label_summary, 1)
+        toolbar_layout.addWidget(self.chk_jump_to_messages)
+        toolbar_layout.addSpacing(6)
+        toolbar_layout.addWidget(self.chk_jump_to_decode)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)
@@ -283,7 +341,38 @@ class KaijuResultsWidget(QWidget):
         self.jobs.append(job)
         self.sources[job] = (source, messages or [])
         self.__follow(job, item)
-        self.tree_requests.setCurrentItem(item)
+        self.__select_by_code(item)
+
+    def __select_by_code(self, item: QTreeWidgetItem):
+        """
+        Make a row current without jumping to its messages.
+
+        :param item: row to select
+        :return: None
+        """
+        self.__selecting_by_code = True
+        try:
+            self.tree_requests.setCurrentItem(item)
+            self.tree_requests.scrollToItem(item)
+        finally:
+            self.__selecting_by_code = False
+
+    def select_job_of_message(self, message) -> bool:
+        """
+        Select the latest request sent with a message, for Jump to the decode.
+
+        :param message: message clicked in the Analysis tab
+        :type message: Message
+        :return: True if a request was sent with this message
+        """
+        for row in reversed(range(len(self.jobs))):
+            _, messages = self.sources.get(self.jobs[row], ("", []))
+            if any(m is message for m in messages):
+                item = self.tree_requests.topLevelItem(row)
+                if item is not self.tree_requests.currentItem():
+                    self.__select_by_code(item)
+                return True
+        return False
 
     def __follow(self, job: KaijuJob, item: QTreeWidgetItem):
         """
@@ -561,8 +650,13 @@ class KaijuResultsWidget(QWidget):
 
     @pyqtSlot(QTreeWidgetItem, QTreeWidgetItem)
     def on_current_request_changed(self, current: QTreeWidgetItem, _previous):
-        self.show_details(self.__item_job(current))
+        job = self.__item_job(current)
+        self.show_details(job)
         self.__update_buttons()
+        if self.chk_jump_to_messages.isChecked() and not self.__selecting_by_code and job is not None:
+            _, messages = self.sources.get(job, ("", []))
+            if messages and self.go_to_messages is not None:
+                self.go_to_messages(messages)
 
     @pyqtSlot()
     def on_btn_stop_clicked(self):
