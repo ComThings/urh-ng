@@ -130,7 +130,9 @@ class Simulator(QObject):
             )
             self.is_simulating = False
             self.do_restart = False
-            self.simulation_thread.join(2.5)
+            # simulate() calls stop() from the simulation thread when it finishes
+            if self.simulation_thread is not threading.current_thread():
+                self.simulation_thread.join(2.5)
 
         # stop devices
         if self.sniffer:
