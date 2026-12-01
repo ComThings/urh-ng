@@ -31,6 +31,12 @@ All notable changes to URH-NG are documented here.
   (`https://<API host>/result/<task id>`). Use the "Open in Kaiju" button of
   the result card or "Open in Kaiju website" / "Copy Kaiju website link" in
   the request context menu. The link is also shown in the Raw JSON tab.
+- Kaiju panel: two checkboxes keep the requests and the Analysis tab in sync.
+  Their icons show the direction (Kaiju → messages, messages → Kaiju), and
+  hovering explains them. "Jump to the messages": clicking a request selects
+  its messages in the Analysis tab. "Jump to the decode": clicking a message
+  in the Analysis tab selects the latest request sent with it. The choices
+  are saved in the plugin settings.
 - Plugin API: `ProtocolPlugin.get_interpretation_action()` can return a list
   of actions. `TextEditProtocolView.selected_bit_ranges()` gives the bits
   selected on each line.

@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from unittest import mock
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtGui import QDesktopServices, QTextCursor
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
@@ -332,6 +332,8 @@ class TestKaijuPluginGUI(QtTestCase):
         self.plugin = KaijuPlugin()
         self.plugin.plugin_path = os.path.dirname(os.path.realpath(KaijuPluginModule.__file__))
         self.plugin.image_cache.cache_dir = self.cache_dir
+        self.settings_dir = tempfile.mkdtemp()
+        self.plugin.qsettings = QSettings(os.path.join(self.settings_dir, "kaiju.ini"), QSettings.Format.IniFormat)
         self.plugin.url = self.server.url
         self.plugin.token = TOKEN
         self.plugin.data_format = KaijuPayload.FORMAT_BITS
@@ -349,6 +351,7 @@ class TestKaijuPluginGUI(QtTestCase):
         self.server.stop()
         super().tearDown()
         shutil.rmtree(self.cache_dir, ignore_errors=True)
+        shutil.rmtree(self.settings_dir, ignore_errors=True)
 
     def wait_for_jobs(self, jobs):
         deadline = time.monotonic() + 20
@@ -676,3 +679,65 @@ class TestKaijuPluginGUI(QtTestCase):
         # No task id yet: no link
         card.show_result({"request": None, "status": "Sending..."})
         self.assertFalse(card.btn_open_in_kaiju.isEnabled())
+
+    def test_jump_to_messages_and_to_decode(self):
+        widget = self.plugin.results_widget
+        tree = widget.tree_requests
+        table = self.cframe.ui.tblViewProtocol
+        self.assertFalse(widget.chk_jump_to_messages.isChecked())
+        self.assertFalse(widget.chk_jump_to_decode.isChecked())
+        self.assertFalse(widget.chk_jump_to_messages.icon().isNull())
+        self.assertIn("Jump to the messages", widget.chk_jump_to_messages.toolTip())
+        self.assertIn("Jump to the decode", widget.chk_jump_to_decode.toolTip())
+
+        self.send_message(1)
+        self.send_message(2)
+        table.clearSelection()
+
+        # Unchecked: nothing jumps
+        tree.setCurrentItem(tree.topLevelItem(0))
+        self.assertEqual(table.selected_rows, [])
+        table.selectRow(2)
+        self.assertIs(tree.currentItem(), tree.topLevelItem(0))
+
+        # Clicking a request selects its messages, a new request does not jump
+        widget.chk_jump_to_messages.setChecked(True)
+        tree.setCurrentItem(tree.topLevelItem(1))
+        self.assertEqual(table.selected_rows, [2])
+        tree.setCurrentItem(tree.topLevelItem(0))
+        self.assertEqual(table.selected_rows, [1])
+        self.assertEqual(self.form.ui.tabWidget.currentWidget(), self.form.ui.tab_protocol)
+
+        # Clicking a message selects its latest request
+        widget.chk_jump_to_messages.setChecked(False)
+        widget.chk_jump_to_decode.setChecked(True)
+        table.selectRow(2)
+        self.assertIs(tree.currentItem(), tree.topLevelItem(1))
+        table.selectRow(0)  # never sent: the request stays selected
+        self.assertIs(tree.currentItem(), tree.topLevelItem(1))
+        table.selectRow(1)
+        self.assertIs(tree.currentItem(), tree.topLevelItem(0))
+
+        # A new request does not jump to its messages
+        widget.chk_jump_to_messages.setChecked(True)
+        table.clearSelection()
+        self.send_message(0)
+        self.assertEqual(table.selected_rows, [])
+        widget.chk_jump_to_messages.setChecked(False)
+        table.selectRow(0)
+        self.assertIs(tree.currentItem(), tree.topLevelItem(2))
+
+        # Both checked: no ping-pong between the two selections
+        widget.chk_jump_to_messages.setChecked(True)
+        tree.setCurrentItem(tree.topLevelItem(1))
+        self.assertEqual(table.selected_rows, [2])
+        self.assertIs(tree.currentItem(), tree.topLevelItem(1))
+        table.selectRow(1)
+        self.assertIs(tree.currentItem(), tree.topLevelItem(0))
+        self.assertEqual(table.selected_rows, [1])
+
+        # The choices are kept in the plugin settings and restored with the dock
+        self.plugin.enabled = False
+        self.plugin.enabled = True
+        self.assertTrue(self.plugin.results_widget.chk_jump_to_messages.isChecked())
+        self.assertTrue(self.plugin.results_widget.chk_jump_to_decode.isChecked())

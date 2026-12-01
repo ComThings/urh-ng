@@ -48,6 +48,8 @@ class KaijuPlugin(ProtocolPlugin):
         self.timeout = self.qsettings.value("timeout", 120, type=int)
 
         self.main_window = None
+        # True while the plugin selects messages in the Analysis tab, so they do not jump back to a decode
+        self.__selecting_messages = False
         self.dock = None  # type: QDockWidget
         self.results_widget = None  # type: KaijuResultsWidget
         self.image_cache = KaijuImageCache(
@@ -274,6 +276,15 @@ class KaijuPlugin(ProtocolPlugin):
             | QDockWidget.DockWidgetFeature.DockWidgetClosable
         )
         self.dock.setWidget(self.results_widget)
+        for checkbox, key in (
+            (self.results_widget.chk_jump_to_messages, "jump_to_messages"),
+            (self.results_widget.chk_jump_to_decode, "jump_to_decode"),
+        ):
+            checkbox.setChecked(self.qsettings.value(key, False, type=bool))
+            checkbox.toggled.connect(lambda checked, k=key: self.qsettings.setValue(k, checked))
+        table = self.__analysis_table()
+        if table is not None:
+            table.selectionModel().selectionChanged.connect(self.on_analysis_selection_changed)
         self.main_window.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock)
 
         action = self.dock.toggleViewAction()
@@ -298,6 +309,12 @@ class KaijuPlugin(ProtocolPlugin):
         """
         for job in self.results_widget.jobs:
             job.cancel()
+        table = self.__analysis_table()
+        if table is not None:
+            try:
+                table.selectionModel().selectionChanged.disconnect(self.on_analysis_selection_changed)
+            except TypeError:
+                pass
         menu = self.__view_menu()
         if menu is not None:
             menu.removeAction(self.dock.toggleViewAction())
@@ -315,6 +332,30 @@ class KaijuPlugin(ProtocolPlugin):
         :rtype: QMenu | None
         """
         return getattr(getattr(self.main_window, "ui", None), "menuEdit", None)
+
+    def __analysis_table(self):
+        """
+        Return the protocol table of the Analysis tab.
+
+        :return: the table, None if the main window has none
+        :rtype: ProtocolTableView | None
+        """
+        controller = getattr(self.main_window, "compare_frame_controller", None)
+        return controller.ui.tblViewProtocol if controller is not None else None
+
+    @pyqtSlot()
+    def on_analysis_selection_changed(self):
+        widget = self.results_widget
+        if widget is None or self.__selecting_messages or not widget.chk_jump_to_decode.isChecked():
+            return
+        table = self.__analysis_table()
+        rows = table.selected_rows
+        if not rows:
+            return
+        row = table.currentIndex().row() if table.currentIndex().row() in rows else rows[0]
+        messages = self.main_window.compare_frame_controller.proto_analyzer.messages
+        if row < len(messages) and widget.select_job_of_message(messages[row]):
+            self.show_dock()
 
     def show_dock(self):
         """
@@ -353,9 +394,12 @@ class KaijuPlugin(ProtocolPlugin):
         selection = QItemSelection()
         for row in rows:
             selection.select(model.index(row, 0), model.index(row, last_column))
-        table.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        self.__selecting_messages = True
+        try:
+            table.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        finally:
+            self.__selecting_messages = False
         table.scrollTo(model.index(rows[0], 0))
-        table.setFocus()
         return True
 
     # endregion
