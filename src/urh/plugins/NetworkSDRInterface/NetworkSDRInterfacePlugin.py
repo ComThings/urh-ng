@@ -31,6 +31,26 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
     class MyTCPHandler(socketserver.BaseRequestHandler):
         def handle(self):
             size = 2 * np.dtype(NetworkSDRInterfacePlugin.DATA_TYPE).itemsize
+
+            if not hasattr(self.server, "received_bits"):
+                # Raw mode: write every chunk as it arrives, so streaming clients that keep
+                # the connection open are supported and no payload exceeds the receive buffer
+                pending = b""
+                while True:
+                    received = self.request.recv(65536 * size)
+                    if not received:
+                        break
+                    pending += received
+                    n_bytes = len(pending) - len(pending) % size
+                    if n_bytes == 0:
+                        continue
+                    samples = np.frombuffer(
+                        pending[:n_bytes], dtype=NetworkSDRInterfacePlugin.DATA_TYPE
+                    ).reshape((-1, 2))
+                    pending = pending[n_bytes:]
+                    self.write_samples(samples)
+                return
+
             received = self.request.recv(65536 * size)
             self.data = received
 
@@ -38,33 +58,34 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
                 received = self.request.recv(65536 * size)
                 self.data += received
 
-            if len(self.data) == 0:
+            for data in filter(None, self.data.split(b"\n")):
+                self.server.received_bits.append(
+                    NetworkSDRInterfacePlugin.bytearray_to_bit_str(data)
+                )
+
+        def write_samples(self, samples):
+            """
+            Write samples into the server receive buffer, wrapping to its start when full.
+
+            :param samples: IQ samples of shape (n, 2); only the latest ones are kept
+                            when they do not fit into the buffer
+            :return: None
+            """
+            buffer_len = len(self.server.receive_buffer)
+            if buffer_len == 0:
                 return
 
-            if hasattr(self.server, "received_bits"):
-                for data in filter(None, self.data.split(b"\n")):
-                    self.server.received_bits.append(
-                        NetworkSDRInterfacePlugin.bytearray_to_bit_str(data)
-                    )
-            else:
-                while len(self.data) % size != 0:
-                    self.data += self.request.recv(len(self.data) % size)
+            if len(samples) >= buffer_len:
+                samples = samples[len(samples) - (buffer_len - 1) :]
 
-                received = np.frombuffer(
-                    self.data, dtype=NetworkSDRInterfacePlugin.DATA_TYPE
-                )
-                received = received.reshape((len(received) // 2, 2))
+            if len(samples) + self.server.current_receive_index >= buffer_len:
+                self.server.current_receive_index = 0
 
-                if len(received) + self.server.current_receive_index >= len(
-                    self.server.receive_buffer
-                ):
-                    self.server.current_receive_index = 0
-
-                self.server.receive_buffer[
-                    self.server.current_receive_index : self.server.current_receive_index
-                    + len(received)
-                ] = received
-                self.server.current_receive_index += len(received)
+            self.server.receive_buffer[
+                self.server.current_receive_index : self.server.current_receive_index
+                + len(samples)
+            ] = samples
+            self.server.current_receive_index += len(samples)
 
     def __init__(
         self,
