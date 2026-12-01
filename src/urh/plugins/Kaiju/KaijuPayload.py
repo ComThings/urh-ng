@@ -12,6 +12,9 @@ FORMATS = (FORMAT_BITS, FORMAT_HEX, FORMAT_DURATIONS)
 # Kaiju modulation codes, URH ASK is On-Off Keying for the remotes Kaiju decodes
 MODULATION_CODES = {"ASK": 48, "FSK": 0, "GFSK": 16}
 
+# Tells Kaiju which client sent the analysis request
+REQUEST_ORIGIN = "API URH-NG"
+
 # Ranges accepted by Kaiju, values out of range are not sent
 FREQUENCY_RANGE = (100_000_000, 950_000_000)
 SAMPLING_RATE_RANGE = (100, 25_000_000)
@@ -167,7 +170,7 @@ def build_request_body(
     :param decoded: send the decoded bits instead of the demodulated ones (bits and hex formats only)
     :param include_rf_parameters: add frequency, samplingRate and modulation when they are known
     :param frequency: capture frequency in Hz, 0 if unknown
-    :return: the request body
+    :return: the request body, with origin set to REQUEST_ORIGIN
     :raise ValueError: if the messages cannot be sent in the requested format
     """
     if not messages:
@@ -188,6 +191,8 @@ def build_request_body(
         body = {"rawBitStream": bit_stream(messages, decoded)}
     else:
         raise ValueError("Unknown data format: {}".format(data_format))
+
+    body["origin"] = REQUEST_ORIGIN
 
     if include_rf_parameters:
         if FREQUENCY_RANGE[0] <= frequency <= FREQUENCY_RANGE[1]:
