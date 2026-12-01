@@ -699,6 +699,18 @@ class TestKaijuPluginGUI(QtTestCase):
         card.show_result({"request": None, "status": "Sending..."})
         self.assertFalse(card.btn_open_in_kaiju.isEnabled())
 
+    def test_open_kaiju_home_page_from_settings(self):
+        port = self.server.server.server_address[1]
+        self.assertEqual(self.plugin.home_url(), "http://127.0.0.1:{}/".format(port))
+
+        frame = self.plugin.settings_frame
+        frame.lineEditUrl.setText(KaijuPluginModule.DEFAULT_URL)
+        with mock.patch.object(QDesktopServices, "openUrl", return_value=True) as open_url:
+            frame.btnOpenKaijuWebsite.click()
+        # The URL being edited is applied before opening the website
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args[0][0].toString(), "https://rolling.pandwarf.com/")
+
     def test_jump_to_messages_and_to_decode(self):
         widget = self.plugin.results_widget
         tree = widget.tree_requests

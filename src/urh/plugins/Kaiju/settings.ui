@@ -94,6 +94,16 @@
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="btnOpenKaijuWebsite">
+          <property name="toolTip">
+           <string>Open the Kaiju home page in the web browser, on the host of the API URL.</string>
+          </property>
+          <property name="text">
+           <string>Open Kaiju website</string>
+          </property>
+         </widget>
+        </item>
+        <item>
          <spacer name="horizontalSpacerTest">
           <property name="orientation">
            <enum>Qt::Horizontal</enum>

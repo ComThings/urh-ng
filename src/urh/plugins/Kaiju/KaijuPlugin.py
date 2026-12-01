@@ -2,8 +2,8 @@ import os
 import threading
 import urllib.parse
 
-from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction, QIcon
+from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QAction, QDesktopServices, QIcon
 from PyQt6.QtWidgets import QDockWidget, QLineEdit, QMessageBox
 
 from urh.plugins.Kaiju import KaijuPayload
@@ -87,6 +87,15 @@ class KaijuPlugin(ProtocolPlugin):
         parts = urllib.parse.urlsplit(self.url.strip() or DEFAULT_URL)
         return "{}://{}{}".format(parts.scheme, parts.netloc, RESULT_PAGE_PATH.format(task_id=task_id))
 
+    def home_url(self) -> str:
+        """
+        Return the home page of the Kaiju website, on the host of the API URL.
+
+        :return: the URL
+        """
+        parts = urllib.parse.urlsplit(self.url.strip() or DEFAULT_URL)
+        return "{}://{}/".format(parts.scheme, parts.netloc)
+
     def create_client(self, timeout: float = 30) -> KaijuClient:
         """
         Create a client with the current settings.
@@ -128,6 +137,8 @@ class KaijuPlugin(ProtocolPlugin):
         frame.lineEditToken.textChanged.connect(self.on_token_changed)
         frame.checkBoxShowToken.toggled.connect(self.on_show_token_toggled)
         frame.btnTestToken.clicked.connect(self.on_btn_test_token_clicked)
+        frame.btnOpenKaijuWebsite.setIcon(kaiju_icon())
+        frame.btnOpenKaijuWebsite.clicked.connect(self.on_btn_open_kaiju_website_clicked)
         frame.comboBoxFormat.currentIndexChanged.connect(self.on_format_changed)
         frame.checkBoxDecoded.toggled.connect(self.on_decoded_toggled)
         frame.checkBoxOneRequestPerMessage.toggled.connect(
@@ -155,6 +166,11 @@ class KaijuPlugin(ProtocolPlugin):
         self.url = self.settings_frame.lineEditUrl.text().strip() or DEFAULT_URL
         self.settings_frame.lineEditUrl.setText(self.url)
         self.qsettings.setValue("url", self.url)
+
+    @pyqtSlot()
+    def on_btn_open_kaiju_website_clicked(self):
+        self.on_url_edited()
+        QDesktopServices.openUrl(QUrl(self.home_url()))
 
     @pyqtSlot(str)
     def on_token_changed(self, text: str):
