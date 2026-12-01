@@ -3,13 +3,14 @@ import threading
 import urllib.parse
 
 from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import QDockWidget, QLineEdit, QMessageBox
 
 from urh.plugins.Kaiju import KaijuPayload
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
 from urh.plugins.Kaiju.KaijuImageLoader import KaijuImageCache
 from urh.plugins.Kaiju.KaijuJob import KaijuJob
+from urh.plugins.Kaiju.KaijuResultCard import kaiju_icon
 from urh.plugins.Kaiju.KaijuResultsWidget import KaijuResultsWidget
 from urh.plugins.Plugin import ProtocolPlugin
 
@@ -59,6 +60,16 @@ class KaijuPlugin(ProtocolPlugin):
 
         self.token_checked.connect(self.on_token_checked)
         self.enabled_changed.connect(self.on_enabled_changed)
+
+    @property
+    def icon(self) -> QIcon:
+        """
+        Kaiju icon, readable on light and dark themes.
+
+        :return: the icon
+        :rtype: QIcon
+        """
+        return kaiju_icon()
 
     @property
     def is_configured(self) -> bool:
