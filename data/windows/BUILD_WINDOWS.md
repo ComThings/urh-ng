@@ -1,7 +1,8 @@
 # Building URH-NG on Windows (x64)
 
-The scripts in this folder build URH-NG the same way as the Windows job in
-`.github/workflows/ci.yml`. Run them from any directory. They resolve the repository root themselves.
+The scripts in this folder build URH-NG for Windows. The Windows job of `.github/workflows/ci.yml` runs the same
+`fetch_sdr_libs.ps1` and `build_windows.ps1`, so a tagged release ships the same installer and portable zip as a local
+build. Run them from any directory. They resolve the repository root themselves.
 
 Each PowerShell script has a `.cmd` wrapper with the same name for `cmd` users. The wrappers forward all options and
 return the script's exit code.

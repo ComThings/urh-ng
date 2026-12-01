@@ -42,14 +42,9 @@ jobs:
 
       - name: Setup SDR Drivers (Windows)
         if: startsWith(matrix.os, 'windows')
-        run: |
-          choco install wget --no-progress
-          wget -nv -O windrivers.zip https://github.com/jopohl/sdrbuild/releases/download/v1.1/win-$ARCH.zip
-          7z x windrivers.zip -osrc/urh/dev/native/lib/shared
-          ls src/urh/dev/native/lib/shared
-        shell: bash
-        env:
-          ARCH: ${{ matrix.architecture }}
+        # Same libraries as the local Windows build: the sdrbuild bundle plus HydraSDR
+        run: powershell -ExecutionPolicy Bypass -File data\windows\fetch_sdr_libs.ps1
+        shell: cmd
 
       - name: Install Dependencies
         run: |
@@ -156,21 +151,14 @@ jobs:
           xvfb-run urh autoclose
           python data/check_native_backends.py
 
-      - name: Build .exe Installer
+      - name: Build .exe Installer and portable zip
         if: startsWith(matrix.os, 'windows')
+        # build_windows.ps1 reuses an existing .venv, so it runs on the Python set up above.
+        # It freezes with PyInstaller, smoke-tests urh_debug.exe, then builds the zip and installer.
         run: |
-          python data/pyinstaller_helper.py
-          for /f %%i in ('python src/urh/version.py') do set URHVERSION=%%i
-          iscc /dMyAppVersion=%URHVERSION% /dArch=%PYARCH% data/inno.iss
-        shell: cmd
-        env:
-          PYARCH: ${{ matrix.architecture }}
-
-      - name: Check urh_debug.exe
-        if: startsWith(matrix.os, 'windows')
-        run: |
-          cd pyinstaller\urh
-          urh_debug.exe autoclose
+          where iscc >nul 2>nul || choco install innosetup --no-progress -y
+          python -m venv .venv
+          powershell -ExecutionPolicy Bypass -File data\windows\build_windows.ps1
         shell: cmd
 
       - name: Build DMG
@@ -180,10 +168,10 @@ jobs:
           pyinstaller --clean --distpath ./pyinstaller --workpath ./urh_build urh.spec
           mkdir -p dist
           cat pyinstaller/main.app/Contents/Info.plist
-          hdiutil create -volname Universal.Radio.Hacker \
+          hdiutil create -volname URH-NG \
                          -srcfolder pyinstaller/main.app \
                          -ov -format UDZO \
-                         dist/Universal.Radio.Hacker-"$(python src/urh/version.py)".dmg
+                         dist/URH-NG-"$(python src/urh/version.py)".dmg
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -218,7 +206,7 @@ jobs:
       - uses: ncipollo/release-action@v1
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          artifacts: "dist/*.exe,dist/*.dmg"
+          artifacts: "dist/*.exe,dist/*-portable.zip,dist/*.dmg"
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
           generateReleaseNotes: true
