@@ -37,6 +37,8 @@ All notable changes to URH-NG are documented here.
   its messages in the Analysis tab. "Jump to the decode": clicking a message
   in the Analysis tab selects the latest request sent with it. The choices
   are saved in the plugin settings.
+- Kaiju icon: drawn in the text color on dark themes, where the black logo
+  was hard to see.
 - Plugin API: `ProtocolPlugin.get_interpretation_action()` can return a list
   of actions. `TextEditProtocolView.selected_bit_ranges()` gives the bits
   selected on each line.

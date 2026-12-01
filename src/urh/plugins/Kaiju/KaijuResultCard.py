@@ -2,7 +2,7 @@ import os
 from collections import namedtuple
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QFontDatabase, QIcon, QPixmap
+from PyQt6.QtGui import QFontDatabase, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -121,12 +121,23 @@ STATUS_COLORS = {
 
 def kaiju_icon() -> QIcon:
     """
-    Return the Kaiju icon.
+    Return the Kaiju icon. The logo is black, so it is drawn in the text color on a dark theme.
 
     :return: the icon, a null icon if the file is missing
     :rtype: QIcon
     """
-    return QIcon(ICON_FILE)
+    pixmap = QPixmap(ICON_FILE)
+    app = QApplication.instance()
+    if pixmap.isNull() or app is None:
+        return QIcon(ICON_FILE)
+    palette = app.palette()
+    if palette.window().color().lightness() >= 128:
+        return QIcon(pixmap)
+    painter = QPainter(pixmap)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), palette.windowText().color())
+    painter.end()
+    return QIcon(pixmap)
 
 
 def result_status(result: dict) -> tuple:
