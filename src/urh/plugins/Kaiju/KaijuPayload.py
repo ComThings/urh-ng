@@ -2,6 +2,8 @@
 Build the body of a Kaiju analyze/detailed request from URH messages.
 """
 
+from urh.signalprocessing.Message import Message
+
 FORMAT_BITS = "bits"
 FORMAT_HEX = "hex"
 FORMAT_DURATIONS = "durations"
@@ -16,6 +18,32 @@ SAMPLING_RATE_RANGE = (100, 25_000_000)
 
 # Kaiju turns a newline in a bit or hex stream into a separator between codewords
 MESSAGE_SEPARATOR = "\n"
+
+
+def slice_message(message, start: int, end: int, keep_pause: bool):
+    """
+    Copy a part of a message, to send only the bits selected by the user.
+
+    :param message: demodulated message
+    :type message: Message
+    :param start: first bit of the part
+    :param end: end of the part, excluded
+    :param keep_pause: keep the pause after the message, for a part reaching the end of the message
+    :return: the part, with its bit sample positions so pulse durations stay exact
+    :rtype: Message
+    """
+    num_bits = len(message.plain_bits)
+    positions = list(message.bit_sample_pos)
+    bit_sample_pos = positions[start : end + 1] if len(positions) == num_bits + 1 else None
+    return Message(
+        message.plain_bits[start:end],
+        message.pause if keep_pause and end == num_bits else 0,
+        message.message_type,
+        decoder=message.decoder,
+        bit_sample_pos=bit_sample_pos,
+        samples_per_symbol=message.samples_per_symbol,
+        bits_per_symbol=message.bits_per_symbol,
+    )
 
 
 def bit_stream(messages: list, decoded: bool) -> str:

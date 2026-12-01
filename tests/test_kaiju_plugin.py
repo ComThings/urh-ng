@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QTextCursor
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from tests.QtTestCase import QtTestCase
@@ -223,6 +224,17 @@ class TestKaijuPayload(unittest.TestCase):
             [msg], [FakeSignal(1e6, "PSK")], KaijuPayload.FORMAT_HEX, False, True, 2.4e9
         )
         self.assertEqual(body, {"rawHexStream": "b0", "samplingRate": 10000})
+
+    def test_slice_message_keeps_sample_positions(self):
+        msg = Message([1, 1, 0, 1, 0, 0], pause=500, message_type=None, samples_per_symbol=100)
+        msg.bit_sample_pos = [0, 100, 200, 310, 400, 500, 600]
+        part = KaijuPayload.slice_message(msg, 1, 4, keep_pause=True)
+        self.assertEqual(part.plain_bits_str, "101")
+        self.assertEqual(part.pause, 0)  # the part does not reach the end of the message
+        self.assertEqual(KaijuPayload.message_durations(part, 1e6), [100, -110, 90])
+        end = KaijuPayload.slice_message(msg, 3, 6, keep_pause=True)
+        self.assertEqual(end.pause, 500)
+        self.assertEqual(KaijuPayload.slice_message(msg, 3, 6, keep_pause=False).pause, 0)
 
     def test_durations_need_signal(self):
         msg = Message([1, 0], pause=0, message_type=None)
@@ -562,3 +574,79 @@ class TestKaijuPluginGUI(QtTestCase):
         ) as warning:
             self.assertIsNone(widget.ask_task_id(item))
         warning.assert_called_once()
+
+    def select_text(self, text_view, start_line: int, start_column: int, end_line: int, end_column: int):
+        lines = text_view.toPlainText().split("\n")
+        start = sum(len(line) + 1 for line in lines[:start_line]) + start_column
+        end = sum(len(line) + 1 for line in lines[:end_line]) + end_column
+        cursor = text_view.textCursor()
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        text_view.setTextCursor(cursor)
+
+    def test_selected_bit_ranges(self):
+        text_view = self.sframe.ui.txtEdProto
+        messages = self.sframe.proto_analyzer.messages
+        self.select_text(text_view, 0, 4, 0, 20)
+        self.assertEqual(text_view.selected_bit_ranges(), [(0, 4, 20, False)])
+
+        # Over two lines: the end of the first message, with its pause, and the start of the second one
+        first_line = text_view.toPlainText().split("\n")[0]
+        self.select_text(text_view, 0, 10, 1, 5)
+        ranges = text_view.selected_bit_ranges()
+        self.assertEqual(len(ranges), 2)
+        self.assertEqual(ranges[0][:3], (0, 10, len(messages[0].plain_bits)))
+        self.assertEqual(ranges[0][3], "[" in first_line)
+        self.assertEqual(ranges[1], (1, 0, 5, False))
+
+    def test_send_part_of_message_from_interpretation_tab(self):
+        text_view = self.sframe.ui.txtEdProto
+        message = self.sframe.proto_analyzer.messages[0]
+        self.select_text(text_view, 0, 4, 0, 20)
+
+        actions = self.plugin.get_interpretation_action(text_view, self.sframe.proto_analyzer, [message], 0)
+        self.assertEqual([a.text() for a in actions], ["Send selected 16 bits to Kaiju", "Send 1 message to Kaiju"])
+        actions[0].trigger()
+        widget = self.plugin.results_widget
+        self.wait_for_jobs(widget.jobs)
+
+        self.assertEqual(self.server.requests[0]["rawBitStream"], message.plain_bits_str[4:20])
+        item = widget.tree_requests.topLevelItem(0)
+        self.assertIn("#1 bits 4-19", item.text(COLUMN_SOURCE))
+        self.assertEqual(item.text(COLUMN_STATUS), "Decoded")
+        # Go to messages selects the message the part was cut from
+        self.assertTrue(widget.result_card.btn_go_to_messages.isEnabled())
+
+        # A whole line selected gives the whole message only
+        self.select_text(text_view, 0, 0, 0, len(message.plain_bits_str))
+        action = self.plugin.get_interpretation_action(text_view, self.sframe.proto_analyzer, [message], 0)
+        self.assertEqual(action.text(), "Send 1 message to Kaiju")
+
+    def test_send_selected_from_panel(self):
+        widget = self.plugin.results_widget
+        self.assertTrue(widget.btn_send_selection.isVisibleTo(widget))
+
+        # Interpretation tab: the selected bits
+        self.form.ui.tabWidget.setCurrentWidget(self.form.ui.tab_interpretation)
+        self.select_text(self.sframe.ui.txtEdProto, 1, 0, 1, 12)
+        widget.btn_send_selection.click()
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(
+            self.server.requests[-1]["rawBitStream"], self.sframe.proto_analyzer.messages[1].plain_bits_str[:12]
+        )
+
+        # Analysis tab: the selected rows
+        self.form.ui.tabWidget.setCurrentWidget(self.form.ui.tab_protocol)
+        table = self.cframe.ui.tblViewProtocol
+        table.selectRow(2)
+        widget.btn_send_selection.click()
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(len(self.server.requests), 2)
+        self.assertEqual(self.server.requests[-1]["rawBitStream"], self.cframe.proto_analyzer.messages[2].plain_bits_str)
+
+        # Nothing selected
+        table.clearSelection()
+        with mock.patch.object(QMessageBox, "information") as information:
+            self.assertEqual(self.plugin.send_selection(), [])
+        information.assert_called_once()
+        self.assertEqual(len(self.server.requests), 2)

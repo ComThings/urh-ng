@@ -127,8 +127,8 @@ class ProtocolPlugin(Plugin):
         :param messages: messages covered by the text selection
         :type messages: list of Message
         :param view: current view of the data (0 = bits, 1 = hex, 2 = ASCII)
-        :return: the action to add to the context menu, or None
-        :rtype: QAction | None
+        :return: the action or the actions to add to the context menu, or None
+        :rtype: QAction | list of QAction | None
         """
         return None
 
