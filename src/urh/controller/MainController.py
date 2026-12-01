@@ -779,7 +779,7 @@ class MainController(QMainWindow):
             "andreas.noack@hochschule-stralsund.de</a>&gt;</li>"
             "</ul>"
             "<b>Data sources:</b> rtl_433, Flipper-ARF, ProtoPirate".format(
-                version.VERSION
+                version.FULL_VERSION
             )
         )
 
