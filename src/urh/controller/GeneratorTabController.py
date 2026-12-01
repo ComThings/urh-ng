@@ -1,4 +1,5 @@
 import locale
+import os
 
 import numpy
 import numpy as np
@@ -809,6 +810,7 @@ class GeneratorTabController(QWidget):
             filter="SUB files (*.sub);;All files (*.*)",
         )
         if len(filename) > 0:
+            FileOperator.set_recent_path(os.path.split(filename)[0])
             if not filename.endswith(".sub"):
                 filename = filename + ".sub"
 

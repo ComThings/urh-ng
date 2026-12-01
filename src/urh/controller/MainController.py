@@ -527,11 +527,12 @@ class MainController(QMainWindow):
                 for f in self.signal_tab_controller.signal_frames:
                     self.close_signal_frame(f)
 
-                FileOperator.RECENT_PATH = filename
                 self.project_manager.set_project_folder(filename)
                 return
 
-            FileOperator.RECENT_PATH = os.path.split(filename)[0]
+            if filename not in FileOperator.archives:
+                # Files extracted from an archive live in the temp folder
+                FileOperator.set_recent_path(os.path.split(filename)[0])
 
             if filename.endswith(".complex"):
                 self.add_signalfile(
@@ -1048,6 +1049,7 @@ class MainController(QMainWindow):
                     self.project_manager.set_project_folder(folder)
                 else:
                     self.setCursor(Qt.CursorShape.WaitCursor)
+                    FileOperator.set_recent_path(os.path.split(file_names[0])[0])
                     file_names = FileOperator.uncompress_archives(
                         file_names, QDir.tempPath()
                     )

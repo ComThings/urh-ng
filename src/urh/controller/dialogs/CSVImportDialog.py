@@ -203,6 +203,7 @@ class CSVImportDialog(QDialog):
         )
 
         if filename:
+            FileOperator.set_recent_path(os.path.split(filename)[0])
             self.ui.lineEditFilename.setText(filename)
             self.ui.lineEditFilename.editingFinished.emit()
 
