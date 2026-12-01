@@ -50,9 +50,29 @@
   - Multi-device support for HydraSDR and Harogic
   - CI/CD workflows for multi-arch builds
 
+## URH-NG 0.0.3 "Kaiju Edition"
+
+- **Djamil Elaidi** -- ComThings (PandwaRF)
+  - Organization: [ComThings](https://www.comthings.com)
+
+  Contributions:
+  - Kaiju rolling code analysis plugin (Kaiju API, dock panel with result
+    card, partial-message and signal selection sending, remote pictures)
+  - Plugin API: dock widgets, plugin icons, multiple Interpretation actions
+  - Windows build toolchain (winget, MSVC, PyInstaller, Inno Setup installer
+    and portable zip) and run_dev.bat
+  - Spectrum analyzer and SDR device GUI freeze and memory fixes
+  - Qt 6.12 waveform path fix
+  - Network SDR receive buffer fix
+  - Persistent recent folder in the file dialogs
+
 ## Data Sources
 
 - **[rtl_433](https://github.com/merbanan/rtl_433)** -- 293 protocol signatures for sensors, weather stations, TPMS, meters
 - **[Flipper-ARF](https://github.com/D4C1-Labs/Flipper-ARF)** -- 30 automotive RF protocols (car keys, gates, alarms)
 - **[ProtoPirate](https://github.com/RocketGod-git/ProtoPirate)** -- 4 additional automotive protocols
 - **[HydraSDR](https://github.com/hydrasdr/hydrasdr-host)** -- HydraSDR host library
+
+## Services
+
+- **[Kaiju](https://rolling.pandwarf.com)** -- PandwaRF rolling code analyzer, used by the Kaiju plugin
