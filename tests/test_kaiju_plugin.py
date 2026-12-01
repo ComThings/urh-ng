@@ -1,5 +1,8 @@
+import base64
 import json
 import os
+import shutil
+import tempfile
 import threading
 import time
 import unittest
@@ -11,9 +14,10 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from tests.QtTestCase import QtTestCase
-from urh.plugins.Kaiju import KaijuPayload
+from urh.plugins.Kaiju import KaijuImageLoader, KaijuPayload
 from urh.plugins.Kaiju import KaijuPlugin as KaijuPluginModule
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
+from urh.plugins.Kaiju.KaijuImageLoader import KaijuImageCache, download_image, find_image_url
 from urh.plugins.Kaiju.KaijuPlugin import KaijuPlugin
 from urh.plugins.Kaiju.KaijuResultsWidget import (
     COLUMN_BRAND_MODEL,
@@ -31,6 +35,12 @@ TASK_ID = "4b54d46c-67ad-4f11-975d-dca0114eca11"
 SLOW_TASK_ID = "11111111-2222-3333-4444-555555555555"  # never ends
 OTHER_TASK_ID = "d7565a1c-5151-4b8c-b753-88e7bbba5930"  # already finished
 
+# 1x1 transparent PNG
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+IMAGE_PATH = "/static/assets/images/remotes/gate_opener/remote.png"
+
 REMOTE_DATA = {
     "name": "Erone TX26",
     "manufacturerCodeId": 42,
@@ -43,6 +53,7 @@ REMOTE_DATA = {
     "cipher": "KeeLoq",
     "encoder": "PWM 198",
     "rollingCodePossible": {"eligible": True, "message": "Rolling codes generation is available."},
+    "imageUrl": IMAGE_PATH,
 }
 RX_TX_CONFIG = {"frequency": 433920000, "samplingRate": 4000, "modulationName": "ASK/OOK", "rawBitStream": "1011"}
 
@@ -63,6 +74,32 @@ class FakeKaijuHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def __reply_image(self) -> bool:
+        """
+        Answer the static files, served without authentication like the static files of Kaiju.
+        """
+        if not self.path.startswith("/static/"):
+            return False
+        self.server.image_requests.append((self.path, self.headers.get("Authorization")))
+        if self.path == IMAGE_PATH:
+            body, content_type, length = PNG_BYTES, "image/png", len(PNG_BYTES)
+        elif self.path == "/static/page.html":
+            body, content_type, length = b"<html></html>", "text/html", 13
+        elif self.path == "/static/huge.png":
+            body, content_type, length = PNG_BYTES, "image/png", KaijuImageLoader.MAX_IMAGE_SIZE + 1
+        else:
+            self.__reply(404, {"message": "Not found."})
+            return True
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+        return True
+
     def __authorized(self) -> bool:
         if self.headers.get("Authorization") != "Token " + TOKEN:
             self.__reply(401, {"message": "Invalid token."})
@@ -81,7 +118,7 @@ class FakeKaijuHandler(BaseHTTPRequestHandler):
             self.__reply(404, {"message": "Not found."})
 
     def do_GET(self):
-        if not self.__authorized():
+        if self.__reply_image() or not self.__authorized():
             return
         if self.path == "/api/v1/task/" + TASK_ID:
             self.server.polls += 1
@@ -124,6 +161,7 @@ class FakeKaijuServer(object):
     def __init__(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeKaijuHandler)
         self.server.requests = []
+        self.server.image_requests = []
         self.server.polls = 0
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -134,6 +172,10 @@ class FakeKaijuServer(object):
     @property
     def requests(self) -> list:
         return self.server.requests
+
+    @property
+    def image_requests(self) -> list:
+        return self.server.image_requests
 
     def stop(self):
         self.server.shutdown()
@@ -214,6 +256,58 @@ class TestKaijuClient(unittest.TestCase):
             KaijuClient("http://127.0.0.1:1/api/v1", TOKEN, timeout=2).check_token()
 
 
+class TestKaijuImageDownload(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeKaijuServer()
+
+    def tearDown(self):
+        self.server.stop()
+
+    def test_find_image_url(self):
+        self.assertEqual(find_image_url({"remoteData": REMOTE_DATA}), IMAGE_PATH)
+        self.assertEqual(find_image_url({"remoteData": dict(REMOTE_DATA, imageUrl="")}), "")
+        self.assertEqual(find_image_url({"tpmsData": {"brand": "x"}}), "")
+
+    def test_download_relative_url_with_token(self):
+        data, content_type = download_image(IMAGE_PATH, self.server.url, TOKEN, 5)
+        self.assertEqual(data, PNG_BYTES)
+        self.assertEqual(content_type, "image/png")
+        # Same host as the API: the token is sent
+        self.assertEqual(self.server.image_requests, [(IMAGE_PATH, "Token " + TOKEN)])
+
+    def test_token_not_sent_to_foreign_host(self):
+        port = self.server.server.server_address[1]
+        url = "http://localhost:{}{}".format(port, IMAGE_PATH)
+        data, _ = download_image(url, self.server.url, TOKEN, 5)
+        self.assertEqual(data, PNG_BYTES)
+        self.assertEqual(self.server.image_requests, [(IMAGE_PATH, None)])
+
+    def test_not_found(self):
+        with self.assertRaises(KaijuError) as context:
+            download_image("/static/missing.png", self.server.url, TOKEN, 5)
+        self.assertEqual(context.exception.status, 404)
+
+    def test_not_an_image(self):
+        with self.assertRaises(KaijuError) as context:
+            download_image("/static/page.html", self.server.url, TOKEN, 5)
+        self.assertIn("text/html", str(context.exception))
+
+    def test_oversized(self):
+        # Announced by Content-Length
+        with self.assertRaises(KaijuError) as context:
+            download_image("/static/huge.png", self.server.url, TOKEN, 5)
+        self.assertIn("too large", str(context.exception))
+        # Found while reading
+        with mock.patch.object(KaijuImageLoader, "MAX_IMAGE_SIZE", 10):
+            with self.assertRaises(KaijuError) as context:
+                download_image(IMAGE_PATH, self.server.url, TOKEN, 5)
+        self.assertIn("too large", str(context.exception))
+
+    def test_refuse_other_schemes(self):
+        with self.assertRaises(KaijuError):
+            download_image("file:///etc/passwd", self.server.url, TOKEN, 5)
+
+
 class TestKaijuPluginGUI(QtTestCase):
     def setUp(self):
         super().setUp()
@@ -221,9 +315,11 @@ class TestKaijuPluginGUI(QtTestCase):
         self.add_signal_to_form("esaver.complex16s")
         self.sframe = self.form.signal_tab_controller.signal_frames[0]
         self.cframe = self.form.compare_frame_controller
+        self.cache_dir = tempfile.mkdtemp()
 
         self.plugin = KaijuPlugin()
         self.plugin.plugin_path = os.path.dirname(os.path.realpath(KaijuPluginModule.__file__))
+        self.plugin.image_cache.cache_dir = self.cache_dir
         self.plugin.url = self.server.url
         self.plugin.token = TOKEN
         self.plugin.data_format = KaijuPayload.FORMAT_BITS
@@ -240,6 +336,7 @@ class TestKaijuPluginGUI(QtTestCase):
         self.plugin.enabled = False
         self.server.stop()
         super().tearDown()
+        shutil.rmtree(self.cache_dir, ignore_errors=True)
 
     def wait_for_jobs(self, jobs):
         deadline = time.monotonic() + 20
@@ -393,6 +490,36 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertFalse(tree.isColumnHidden(COLUMN_CIPHER))
         actions[COLUMN_SERIAL].setChecked(False)
         self.assertTrue(tree.isColumnHidden(COLUMN_SERIAL))
+
+    def test_image_download_and_cache_hit(self):
+        self.send_message(1)
+        card = self.plugin.results_widget.result_card
+        self.wait_for(lambda: card.image.pixmap_full is not None)
+        self.assertIsNotNone(card.image.pixmap_full)
+        self.assertEqual(len(self.server.image_requests), 1)
+        cached_files = os.listdir(self.cache_dir)
+        self.assertEqual(len(cached_files), 1)
+        self.assertTrue(cached_files[0].endswith(".png"))
+
+        # Memory cache: no new download
+        self.assertTrue(self.plugin.image_cache.request(IMAGE_PATH))
+        # Disk cache, e.g. after a restart: no new download
+        cache = KaijuImageCache(self.cache_dir, lambda: (self.server.url, TOKEN, 5))
+        self.assertEqual(cache.cached(IMAGE_PATH), PNG_BYTES)
+        self.assertEqual(len(self.server.image_requests), 1)
+
+        self.assertEqual(self.plugin.image_cache.clear(), 1)
+        self.assertEqual(os.listdir(self.cache_dir), [])
+        self.assertIsNone(self.plugin.image_cache.cached(IMAGE_PATH))
+
+    def test_image_download_failure_shows_placeholder(self):
+        card = self.plugin.results_widget.result_card
+        card.show_result(
+            {"request": None, "device": {"remoteData": dict(REMOTE_DATA, imageUrl="/static/missing.png")}}
+        )
+        self.wait_for(lambda: "404" in card.image.toolTip())
+        self.assertIn("404", card.image.toolTip())
+        self.assertIsNone(card.image.pixmap_full)
 
     def test_stop_polling_and_poll_another_task_id(self):
         widget = self.plugin.results_widget

@@ -122,12 +122,15 @@ class KaijuResultsWidget(QWidget):
     def __init__(
         self,
         job_factory=None,
+        image_cache=None,
         go_to_messages=None,
         parent=None,
     ):
         """
         :param job_factory: creates a job polling an existing task: job_factory(body, task_id) -> KaijuJob.
                             Without it, the task id of a request cannot be changed.
+        :param image_cache: downloads the pictures of the remotes, None to never download them
+        :type image_cache: KaijuImageCache
         :param go_to_messages: selects sent messages in the Analysis tab: go_to_messages(messages) -> bool.
                                Without it, the Go to messages button stays disabled.
         :param parent: parent widget
@@ -174,7 +177,7 @@ class KaijuResultsWidget(QWidget):
         for column in HIDDEN_COLUMNS:
             self.tree_requests.setColumnHidden(column, True)
 
-        self.result_card = KaijuResultCard()
+        self.result_card = KaijuResultCard(image_cache)
 
         self.tree_details = QTreeWidget()
         self.tree_details.setHeaderLabels([self.tr("Field"), self.tr("Value")])

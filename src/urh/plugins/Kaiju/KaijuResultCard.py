@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from urh.plugins.Kaiju.KaijuImageLoader import find_image_url
 from urh.plugins.Kaiju.KaijuJob import KaijuJob
 from urh.ui.ElidedLabel import ElidedLabel
 
@@ -351,11 +352,15 @@ class KaijuResultCard(QScrollArea):
     go_to_messages_clicked = pyqtSignal()
     poll_task_clicked = pyqtSignal()
 
-    def __init__(self, parent=None):
+    def __init__(self, image_cache=None, parent=None):
         """
+        :param image_cache: downloads the pictures of the remotes, None to never download them
+        :type image_cache: KaijuImageCache
         :param parent: parent widget
         """
         super().__init__(parent)
+        self.image_cache = image_cache
+        self.image_url = ""
         self.task_id = ""
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -426,6 +431,9 @@ class KaijuResultCard(QScrollArea):
 
         self.btn_go_to_messages.clicked.connect(self.go_to_messages_clicked.emit)
         self.btn_poll_task.clicked.connect(self.poll_task_clicked.emit)
+        if self.image_cache is not None:
+            self.image_cache.loaded.connect(self.on_image_loaded)
+            self.image_cache.failed.connect(self.on_image_failed)
 
         self.show_result(None)
 
@@ -512,6 +520,8 @@ class KaijuResultCard(QScrollArea):
         self.task_id = task_id
         self.task_id_field.set_value(task_id or None)
 
+        self.__show_image(find_image_url(device))
+
     def __fill_tpms_group(self, tpms):
         """
         List every scalar field of tpmsData in the TPMS group.
@@ -529,3 +539,30 @@ class KaijuResultCard(QScrollArea):
             widget = ValueField(monospace=key.lower().endswith(("hex", "bin")))
             widget.set_value(None if value == "" else value)
             form.addRow(key + ":", widget)
+
+    def __show_image(self, url: str):
+        """
+        Show the picture of the remote, download it if needed.
+
+        :param url: URL of the picture as sent by Kaiju, "" if there is none
+        :return: None
+        """
+        self.image_url = url
+        if not url:
+            self.image.show_placeholder(self.tr("Kaiju sent no image for this remote"))
+            return
+        if self.image_cache is None:
+            self.image.show_placeholder(url)
+            return
+        self.image.show_placeholder(self.tr("Loading {}").format(url))
+        self.image_cache.request(url)
+
+    @pyqtSlot(str, bytes)
+    def on_image_loaded(self, url: str, data: bytes):
+        if url == self.image_url:
+            self.image.show_image(data)
+
+    @pyqtSlot(str, str)
+    def on_image_failed(self, url: str, message: str):
+        if url == self.image_url:
+            self.image.show_placeholder(message)

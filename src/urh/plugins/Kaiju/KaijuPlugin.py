@@ -1,3 +1,4 @@
+import os
 import threading
 
 from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, pyqtSignal, pyqtSlot
@@ -6,6 +7,7 @@ from PyQt6.QtWidgets import QDockWidget, QLineEdit, QMessageBox
 
 from urh.plugins.Kaiju import KaijuPayload
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
+from urh.plugins.Kaiju.KaijuImageLoader import KaijuImageCache
 from urh.plugins.Kaiju.KaijuJob import KaijuJob
 from urh.plugins.Kaiju.KaijuResultsWidget import KaijuResultsWidget
 from urh.plugins.Plugin import ProtocolPlugin
@@ -44,6 +46,10 @@ class KaijuPlugin(ProtocolPlugin):
         self.main_window = None
         self.dock = None  # type: QDockWidget
         self.results_widget = None  # type: KaijuResultsWidget
+        self.image_cache = KaijuImageCache(
+            os.path.join(os.path.dirname(self.qsettings.fileName()), "kaiju_image_cache"),
+            lambda: (self.url, self.token, self.timeout),
+        )
 
         self.token_checked.connect(self.on_token_checked)
         self.enabled_changed.connect(self.on_enabled_changed)
@@ -102,6 +108,7 @@ class KaijuPlugin(ProtocolPlugin):
         frame.spinBoxFrequency.valueChanged.connect(self.on_frequency_changed)
         frame.spinBoxPollInterval.valueChanged.connect(self.on_poll_interval_changed)
         frame.spinBoxTimeout.valueChanged.connect(self.on_timeout_changed)
+        frame.btnClearImageCache.clicked.connect(self.on_btn_clear_image_cache_clicked)
 
     def __update_settings_enabled_state(self):
         """
@@ -170,6 +177,13 @@ class KaijuPlugin(ProtocolPlugin):
         self.qsettings.setValue("timeout", value)
 
     @pyqtSlot()
+    def on_btn_clear_image_cache_clicked(self):
+        removed = self.image_cache.clear()
+        self.settings_frame.labelImageCache.setText(
+            "{} cached image{} deleted.".format(removed, "s" if removed != 1 else "")
+        )
+
+    @pyqtSlot()
     def on_btn_test_token_clicked(self):
         self.on_url_edited()
         if not self.token:
@@ -230,6 +244,7 @@ class KaijuPlugin(ProtocolPlugin):
         """
         self.results_widget = KaijuResultsWidget(
             job_factory=self.create_job,
+            image_cache=self.image_cache,
             go_to_messages=self.go_to_messages,
         )
         self.dock = QDockWidget("Kaiju", self.main_window)

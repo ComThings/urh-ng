@@ -11,14 +11,19 @@ All notable changes to URH-NG are documented here.
   panel. The panel has the request list on the left (Time, Status, Brand /
   Model, Serial, Counter; the other columns can be shown with a right click
   on the header) and on the right a "Result" card, a "Raw JSON" tree and a
-  "Request" tree. The card shows brand and model, a status badge, and
-  Identity, Rolling code and Radio / Crypto groups. Values
+  "Request" tree. The card shows the remote picture, brand and model, a
+  status badge, and Identity, Rolling code and Radio / Crypto groups. Values
   can be selected and copied. "Go to messages" selects the sent messages in
   the Analysis tab.
 - The Kaiju icon is used for the dock, the "Send to Kaiju" actions and the
   plugin list in Edit > Options > Plugins.
 
 ### Added
+- Kaiju plugin: the remote picture (`remoteData.imageUrl`) is downloaded in a
+  background thread. Only http/https URLs and `image/*` content are
+  accepted, up to 5 MB. The API token is sent only to the Kaiju API host and
+  is never forwarded on a redirect. Pictures are cached in memory and on
+  disk. "Clear image cache" in the plugin settings empties the cache.
 - Plugin API: `Plugin.set_main_window()` gives plugins the main window, for
   example to add dock widgets. `Plugin.icon_file` / `Plugin.icon` give a
   plugin an icon, which the plugin list shows.
