@@ -351,6 +351,7 @@ class KaijuResultCard(QScrollArea):
 
     go_to_messages_clicked = pyqtSignal()
     poll_task_clicked = pyqtSignal()
+    open_in_kaiju_clicked = pyqtSignal()
 
     def __init__(self, image_cache=None, parent=None):
         """
@@ -362,6 +363,7 @@ class KaijuResultCard(QScrollArea):
         self.image_cache = image_cache
         self.image_url = ""
         self.task_id = ""
+        self.result_url = ""
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
 
@@ -409,6 +411,7 @@ class KaijuResultCard(QScrollArea):
         self.btn_go_to_messages.setToolTip(self.tr("Select the sent messages in the Analysis tab"))
         self.task_id_field = ValueField(monospace=True)
         self.btn_poll_task = QPushButton(self.tr("Poll another task id..."))
+        self.btn_open_in_kaiju = QPushButton(kaiju_icon(), self.tr("Open in Kaiju"))
 
         source_layout = QHBoxLayout()
         source_layout.addWidget(QLabel(self.tr("Source:")))
@@ -417,6 +420,7 @@ class KaijuResultCard(QScrollArea):
         task_layout = QHBoxLayout()
         task_layout.addWidget(QLabel(self.tr("Task id:")))
         task_layout.addWidget(self.task_id_field, 1)
+        task_layout.addWidget(self.btn_open_in_kaiju)
         task_layout.addWidget(self.btn_poll_task)
 
         content = QWidget()
@@ -431,6 +435,7 @@ class KaijuResultCard(QScrollArea):
 
         self.btn_go_to_messages.clicked.connect(self.go_to_messages_clicked.emit)
         self.btn_poll_task.clicked.connect(self.poll_task_clicked.emit)
+        self.btn_open_in_kaiju.clicked.connect(self.open_in_kaiju_clicked.emit)
         if self.image_cache is not None:
             self.image_cache.loaded.connect(self.on_image_loaded)
             self.image_cache.failed.connect(self.on_image_failed)
@@ -460,7 +465,9 @@ class KaijuResultCard(QScrollArea):
         super().resizeEvent(event)
         self.__arrange_groups()
 
-    def show_result(self, result, task_id: str = "", source: str = "", can_go_to_messages: bool = False):
+    def show_result(
+        self, result, task_id: str = "", source: str = "", can_go_to_messages: bool = False, result_url: str = ""
+    ):
         """
         Fill the card with the result of a job.
 
@@ -469,6 +476,7 @@ class KaijuResultCard(QScrollArea):
         :param task_id: Kaiju task id of the job
         :param source: description of the sent data
         :param can_go_to_messages: enable the Go to messages button
+        :param result_url: page of the task on the Kaiju website, "" to disable the Open in Kaiju button
         :return: None
         """
         # Nothing to show without a selected request
@@ -519,6 +527,9 @@ class KaijuResultCard(QScrollArea):
         self.btn_go_to_messages.setEnabled(can_go_to_messages)
         self.task_id = task_id
         self.task_id_field.set_value(task_id or None)
+        self.result_url = result_url
+        self.btn_open_in_kaiju.setEnabled(bool(result_url))
+        self.btn_open_in_kaiju.setToolTip(result_url)
 
         self.__show_image(find_image_url(device))
 
