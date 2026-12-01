@@ -20,9 +20,11 @@ from urh.plugins.Kaiju import KaijuPlugin as KaijuPluginModule
 from urh.plugins.Kaiju.KaijuClient import KaijuClient, KaijuError
 from urh.plugins.Kaiju.KaijuImageLoader import KaijuImageCache, download_image, find_image_url
 from urh.plugins.Kaiju.KaijuPlugin import KaijuPlugin
+from urh.plugins.Kaiju.KaijuResultCard import format_counter
 from urh.plugins.Kaiju.KaijuResultsWidget import (
     COLUMN_BRAND_MODEL,
     COLUMN_CIPHER,
+    COLUMN_COUNTER,
     COLUMN_SERIAL,
     COLUMN_SOURCE,
     COLUMN_STATUS,
@@ -245,6 +247,19 @@ class TestKaijuPayload(unittest.TestCase):
             KaijuPayload.build_request_body([msg], [None], KaijuPayload.FORMAT_DURATIONS, False, False)
 
 
+class TestFormatCounter(unittest.TestCase):
+    def test_int_and_strings(self):
+        self.assertEqual(format_counter(560), "0x0230 (560)")
+        self.assertEqual(format_counter("560"), "0x0230 (560)")
+        self.assertEqual(format_counter("0x230"), "0x0230 (560)")
+        self.assertEqual(format_counter(0x12345), "0x12345 (74565)")
+
+    def test_not_a_counter(self):
+        for value in ("abc", 1.5, True):
+            with self.assertRaises((TypeError, ValueError)):
+                format_counter(value)
+
+
 class TestKaijuClient(unittest.TestCase):
     def setUp(self):
         self.server = FakeKaijuServer()
@@ -400,6 +415,7 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertEqual(item.text(COLUMN_STATUS), "Decoded")
         self.assertEqual(item.text(COLUMN_BRAND_MODEL), "Erone TX26")
         self.assertEqual(item.text(COLUMN_SERIAL), "0x000C630")
+        self.assertEqual(item.text(COLUMN_COUNTER), "0x0230 (560)")
         self.assertIn("#2", item.text(COLUMN_SOURCE))
         self.assertEqual(self.plugin.results_widget.label_summary.text(), "1 requests - 1 decoded - 0 running")
 
@@ -453,7 +469,7 @@ class TestKaijuPluginGUI(QtTestCase):
         self.assertIn("MFC id 42", card.label_subtitle.text())
         self.assertEqual(card.label_badge.text(), "Decoded")
         self.assertEqual(card.fields["serialNumberHex@remoteData"].value, "0x000C630")
-        self.assertEqual(card.fields["syncCounter@remoteData"].value, "560")
+        self.assertEqual(card.fields["syncCounter@remoteData"].value, "0x0230 (560)")
         self.assertEqual(card.fields["frequency@rxTxConfig,generatedTxConfig"].value, "433.920 MHz")
         self.assertEqual(card.fields["modulationName@rxTxConfig,generatedTxConfig"].value, "ASK/OOK")
         # Missing values are shown as "-"

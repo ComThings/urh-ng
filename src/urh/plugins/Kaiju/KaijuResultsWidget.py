@@ -30,6 +30,7 @@ from urh.plugins.Kaiju.KaijuResultCard import (
     STATUS_DECODED,
     STATUS_RUNNING,
     KaijuResultCard,
+    format_counter,
     kaiju_icon,
     result_status,
 )
@@ -537,7 +538,14 @@ class KaijuResultsWidget(QWidget):
         brand_model = " ".join(str(data[k]) for k in ("brand", "model") if data.get(k))
         item.setText(COLUMN_BRAND_MODEL, brand_model)
         for column, key in REMOTE_COLUMNS.items():
-            item.setText(column, "" if data.get(key) is None else str(data.get(key)))
+            value = data.get(key)
+            text = "" if value is None else str(value)
+            if column == COLUMN_COUNTER and value not in (None, ""):
+                try:
+                    text = format_counter(value)
+                except (TypeError, ValueError):
+                    pass
+            item.setText(column, text)
 
         if task.get("complete"):
             self.__set_status(job, item, self.tr("Decoded"))

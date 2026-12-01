@@ -58,6 +58,24 @@ def format_rate(value) -> str:
     return "{:g} bit/s".format(float(value))
 
 
+def format_counter(value) -> str:
+    """
+    Format a sync counter in hex and decimal, e.g. 0x0230 (560).
+
+    :param value: counter as an int, or a decimal or 0x prefixed string
+    :return: the formatted counter
+    :raises ValueError: if the value is not an integer
+    """
+    if isinstance(value, bool):
+        raise ValueError("not a counter: {}".format(value))
+    if isinstance(value, int):
+        counter = value
+    else:
+        text = str(value).strip()
+        counter = int(text, 16 if text.lower().startswith("0x") else 10)
+    return "0x{:04X} ({})".format(counter, counter)
+
+
 # One value of the result card:
 # label, sections of the device searched in this order, key in the section, monospace font,
 # formatter of the value (None for str), hidden when missing instead of shown as "-"
@@ -80,7 +98,7 @@ RESULT_GROUPS = [
     (
         "Rolling code",
         [
-            ResultField("Sync counter", REMOTE, "syncCounter"),
+            ResultField("Sync counter", REMOTE, "syncCounter", True, format_counter),
             ResultField("Button", REMOTE, "buttonValue"),
             ResultField("Cipher text", REMOTE, "cipherTextHex", True),
             ResultField("Plain text", REMOTE, "plainTextHex", True),
