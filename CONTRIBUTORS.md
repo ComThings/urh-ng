@@ -50,21 +50,28 @@
   - Multi-device support for HydraSDR and Harogic
   - CI/CD workflows for multi-arch builds
 
-## URH-NG 0.0.3 "Kaiju Edition"
+## URH-NG 0.0.3 / 0.0.4 "Kaiju Edition"
 
 - **Djamil Elaidi** -- ComThings (PandwaRF)
   - Organization: [ComThings](https://www.comthings.com)
 
-  Contributions:
+  Contributions (0.0.3):
   - Kaiju rolling code analysis plugin (Kaiju API, dock panel with result
     card, partial-message and signal selection sending, remote pictures)
   - Plugin API: dock widgets, plugin icons, multiple Interpretation actions
   - Windows build toolchain (winget, MSVC, PyInstaller, Inno Setup installer
     and portable zip) and run_dev.bat
+  - URH-NG Windows installer with its own AppId
   - Spectrum analyzer and SDR device GUI freeze and memory fixes
   - Qt 6.12 waveform path fix
   - Network SDR receive buffer fix
-  - Persistent recent folder in the file dialogs
+  - Simulator crash fixes (external commands, receive timeout)
+  - Persistent recent folder in the file dialogs, one per dialog
+
+  Contributions (0.0.4):
+  - Kaiju plugin: Open Kaiju website button, sync counter in hex and decimal
+  - CI Windows release built with the local build scripts (HydraSDR support,
+    portable zip), macOS image named URH-NG
 
 ## Data Sources
 

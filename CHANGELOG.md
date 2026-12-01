@@ -2,6 +2,32 @@
 
 All notable changes to URH-NG are documented here.
 
+## [0.0.4] - Kaiju Edition - 2026-12-01
+
+### Added
+- Kaiju plugin settings: an "Open Kaiju website" button next to "Test
+  connection" opens the home page on the host of the configured API URL, to
+  get an API token. It follows a custom server; the URL being edited is
+  applied first.
+
+### Changed
+- Kaiju panel: the sync counter is shown in hex and decimal, as
+  "0x0230 (560)" (hex padded to 4 digits for the 16-bit KeeLoq counter), in
+  the result card and the Counter column of the request list. A value that is
+  not an integer is still shown as received.
+
+### Build system
+- CI Windows release: the SDR libraries are fetched with `fetch_sdr_libs.ps1`
+  and the release is built with `build_windows.ps1`, like a local
+  `build_windows.bat` build. The released installer now includes HydraSDR
+  support, and the portable zip is attached to releases. Inno Setup is
+  installed with Chocolatey when ISCC is missing.
+- CI macOS image renamed from `Universal.Radio.Hacker-<version>.dmg` to
+  `URH-NG-<version>.dmg`.
+
+### Chores
+- Bumped version to `0.0.4`, still named "Kaiju Edition".
+
 ## [0.0.3] - Kaiju Edition - 2026-12-01
 
 ### Added
@@ -61,9 +87,11 @@ All notable changes to URH-NG are documented here.
   for the dock, the "Send to Kaiju" actions and the plugin list in
   Edit > Options > Plugins.
 - Open, Open Folder, Save/Export, the Flipper `.sub` export and the CSV import
-  remember the last folder used across restarts. A folder that no longer
-  exists falls back to the home folder. Opening an archive remembers the
-  archive's folder, not the temporary extraction folder.
+  remember the last folder used across restarts. Open, Open Folder and Save
+  each have their own folder, so saving a capture no longer moves the Open
+  dialog. A folder that no longer exists falls back to the home folder.
+  Opening an archive remembers the archive's folder, not the temporary
+  extraction folder.
 - Capture, Spectrum Analyzer and Sniff windows restore the last used SDR
   device.
 - Windows build: `build_windows.bat` installs the missing toolchain with
@@ -71,6 +99,11 @@ All notable changes to URH-NG are documented here.
   and builds the installer (Inno Setup) and a portable zip. PyInstaller runs
   are retried and the build stops when packaging fails. See
   `data/windows/BUILD_WINDOWS.md`.
+- Windows installer rebranded as URH-NG with its own AppId, publisher, URLs,
+  install folder and Start menu entry. The installer is now
+  `URH-NG-<version>-<arch>.exe`, like the portable zip. It no longer upgrades
+  or replaces an installed upstream URH; earlier URH-NG installs must be
+  uninstalled first.
 - `run_dev.bat` runs URH-NG from the sources with the build venv, to test a
   change on Windows without rebuilding the installer.
 - README: Windows build and run steps, Kaiju Rolling Code Analysis section.
@@ -98,11 +131,22 @@ All notable changes to URH-NG are documented here.
   the GUI thread.
 - Spectrum analyzer waterfall history is bounded, which stops the unbounded
   memory growth.
+- Simulator: the simulation thread died when a trigger command was not found,
+  failed, or printed non-UTF-8 output (cmd.exe uses the OEM code page). The
+  output is now decoded with replacement characters and every error returns
+  a return code. Ending a simulation no longer raises "cannot join current
+  thread" and leaves the sniffer and sender running.
+- Simulator: a receive timeout no longer crashes the simulation thread with a
+  TypeError before the resend, stop or restart handling runs.
 
 ### Chores
 - Bumped version to `0.0.3`, named "Kaiju Edition" (shown in About and
   `urh --version`; `src/urh/version.py` still prints the bare version for
   packaging scripts).
+- Windows build: the SDR library probes write their object files to the temp
+  folder instead of leaving `Users\...\Temp\urh-*\*.obj` in the repo root.
+- `.gitignore`: the `lib/` patterns are anchored, so the native device sources
+  are no longer ignored.
 
 ## [0.0.2] - 2026-07-10
 
