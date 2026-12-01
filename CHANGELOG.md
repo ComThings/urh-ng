@@ -24,9 +24,13 @@ All notable changes to URH-NG are documented here.
   selected N bits to Kaiju". Only those bits are sent; durations keep their
   exact sample positions, and the pause is sent only when the selection
   includes it. "Send N messages to Kaiju" still sends the whole messages.
+- Kaiju plugin: the same works from the signal view of the Interpretation
+  tab. Select part of the signal, right click and choose "Send selected N
+  bits to Kaiju". The bits that start inside the selection are sent. The
+  pause is sent when the selection goes past the last bit of a message.
 - Kaiju panel: a "Send selected to Kaiju" button sends what is selected in
-  the current tab: the selected text of the Interpretation tab (whole or
-  partial messages) or the selected rows of the Analysis tab.
+  the current tab: the selected text or signal part of the Interpretation tab
+  (whole or partial messages) or the selected rows of the Analysis tab.
 - Kaiju panel: you can open each task's page on the Kaiju website
   (`https://<API host>/result/<task id>`). Use the "Open in Kaiju" button of
   the result card or "Open in Kaiju website" / "Copy Kaiju website link" in

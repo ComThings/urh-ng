@@ -460,7 +460,7 @@ class KaijuPlugin(ProtocolPlugin):
         Return the actions sending the data selected in the Interpretation tab to Kaiju.
         When only a part of the messages is selected, a first action sends the selected bits only.
 
-        :param parent: text view showing the demodulated data
+        :param parent: text view showing the demodulated data, or signal view
         :param protocol: protocol of the signal
         :type protocol: ProtocolAnalyzer
         :param messages: messages covered by the selection
@@ -484,9 +484,9 @@ class KaijuPlugin(ProtocolPlugin):
     @staticmethod
     def __partial_ranges(text_view) -> list:
         """
-        Return the bits selected in a text view of the Interpretation tab if they are not whole messages.
+        Return the bits selected in a view of the Interpretation tab if they are not whole messages.
 
-        :param text_view: text view showing the demodulated data
+        :param text_view: text view showing the demodulated data, or signal view
         :return: the selected bit ranges (see TextEditProtocolView.selected_bit_ranges),
                  empty when nothing or only whole messages are selected
         """
@@ -502,7 +502,7 @@ class KaijuPlugin(ProtocolPlugin):
         """
         Send parts of the messages of a signal to Kaiju.
 
-        :param parent: text view showing the demodulated data
+        :param parent: view the request comes from, used for message boxes
         :param protocol: protocol of the signal
         :type protocol: ProtocolAnalyzer
         :param ranges: (message index, first bit, end bit excluded, keep pause) for each part
@@ -519,7 +519,7 @@ class KaijuPlugin(ProtocolPlugin):
 
     def send_selection(self):
         """
-        Send the data selected in the current tab: the selected text of the Interpretation tab
+        Send the data selected in the current tab: the selected text or signal part of the Interpretation tab
         (whole messages or parts of them) or the selected rows of the Analysis tab.
 
         :return: the started jobs, empty if nothing is selected
@@ -537,6 +537,11 @@ class KaijuPlugin(ProtocolPlugin):
                 protocol = text_view.protocol or (focused or selected)[0].proto_analyzer
                 ranges = text_view.selected_bit_ranges()
                 return self.send_bit_ranges(text_view, protocol, ranges)
+            # No text selected: a part of the signal selected in the signal view
+            for frame in frames:
+                ranges = frame.ui.gvSignal.selected_bit_ranges()
+                if ranges:
+                    return self.send_bit_ranges(frame.ui.gvSignal, frame.proto_analyzer, ranges)
         elif current is getattr(ui, "tab_protocol", None):
             controller = self.main_window.compare_frame_controller
             table = controller.ui.tblViewProtocol
@@ -548,7 +553,7 @@ class KaijuPlugin(ProtocolPlugin):
         QMessageBox.information(
             self.results_widget,
             "Kaiju",
-            "Select messages or a part of them in the Interpretation tab, "
+            "Select messages or a part of them (text or signal) in the Interpretation tab, "
             "or messages in the Analysis tab, then send them to Kaiju.",
         )
         return []

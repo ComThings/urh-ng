@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from unittest import mock
 
-from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtCore import QPoint, QSettings, Qt
 from PyQt6.QtGui import QDesktopServices, QTextCursor
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
@@ -744,3 +744,62 @@ class TestKaijuPluginGUI(QtTestCase):
         self.plugin.enabled = True
         self.assertTrue(self.plugin.results_widget.chk_jump_to_messages.isChecked())
         self.assertTrue(self.plugin.results_widget.chk_jump_to_decode.isChecked())
+
+    def select_samples(self, start: int, end: int):
+        view = self.sframe.ui.gvSignal
+        view.set_horizontal_selection(start, end - start)
+        return view
+
+    def test_signal_selection_bit_ranges(self):
+        messages = self.sframe.proto_analyzer.messages
+        first, second = messages[0].bit_sample_pos, messages[1].bit_sample_pos
+        num_bits = len(messages[0].plain_bits)
+
+        view = self.select_samples(first[4], first[20])
+        self.assertEqual(view.selected_bit_ranges(), [(0, 4, 20, False)])
+
+        # From the middle of the first message, over its pause, to the start of the second one
+        view = self.select_samples(first[10], second[5])
+        self.assertEqual(view.selected_bit_ranges(), [(0, 10, num_bits, True), (1, 0, 5, False)])
+
+        view.clear_horizontal_selection()
+        self.assertEqual(view.selected_bit_ranges(), [])
+
+    def test_send_signal_selection_from_context_menu(self):
+        self.assertIs(self.sframe.ui.gvSignal.plugin_manager, self.form.plugin_manager)
+        message = self.sframe.proto_analyzer.messages[0]
+        view = self.select_samples(message.bit_sample_pos[4], message.bit_sample_pos[20])
+        view.plugin_manager = mock.Mock(protocol_plugins=[self.plugin])
+        view.context_menu_position = QPoint(0, 0)
+
+        menu = view.create_context_menu()
+        texts = [a.text() for a in menu.actions()]
+        self.assertIn("Send selected 16 bits to Kaiju", texts)
+        self.assertIn("Send 1 message to Kaiju", texts)
+        # Before the undo action
+        self.assertLess(texts.index("Send selected 16 bits to Kaiju"), menu.actions().index(view.undo_action))
+
+        next(a for a in menu.actions() if a.text() == "Send selected 16 bits to Kaiju").trigger()
+        widget = self.plugin.results_widget
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(self.server.requests[0]["rawBitStream"], message.plain_bits_str[4:20])
+        item = widget.tree_requests.topLevelItem(0)
+        self.assertIn("#1 bits 4-19", item.text(COLUMN_SOURCE))
+        self.assertEqual(item.text(COLUMN_STATUS), "Decoded")
+
+        # Without a selection, no Kaiju action
+        view.clear_horizontal_selection()
+        texts = [a.text() for a in view.create_context_menu().actions()]
+        self.assertFalse(any("Kaiju" in text for text in texts))
+
+    def test_send_selected_from_panel_uses_signal_selection(self):
+        self.form.ui.tabWidget.setCurrentWidget(self.form.ui.tab_interpretation)
+        cursor = self.sframe.ui.txtEdProto.textCursor()
+        cursor.clearSelection()
+        self.sframe.ui.txtEdProto.setTextCursor(cursor)
+        message = self.sframe.proto_analyzer.messages[1]
+        self.select_samples(message.bit_sample_pos[0], message.bit_sample_pos[8])
+
+        self.plugin.results_widget.btn_send_selection.click()
+        self.wait_for_jobs(self.plugin.results_widget.jobs)
+        self.assertEqual(self.server.requests[-1]["rawBitStream"], message.plain_bits_str[:8])

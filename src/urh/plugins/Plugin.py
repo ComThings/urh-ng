@@ -117,11 +117,13 @@ class ProtocolPlugin(Plugin):
 
     def get_interpretation_action(self, parent, protocol, messages: list, view: int):
         """
-        Return the context menu action of the plugin for the demodulated data of the Interpretation tab.
+        Return the context menu action of the plugin for the data selected in the Interpretation tab,
+        in the demodulated text or in the signal view.
         The default implementation returns None, so the plugin has no entry in this menu.
 
-        :param parent: text view showing the demodulated data
-        :type parent: QTextEdit
+        :param parent: text view showing the demodulated data, or signal view.
+                       Both give the selected bits with selected_bit_ranges().
+        :type parent: TextEditProtocolView | EpicGraphicView
         :param protocol: protocol of the signal shown in the text view
         :type protocol: ProtocolAnalyzer
         :param messages: messages covered by the text selection

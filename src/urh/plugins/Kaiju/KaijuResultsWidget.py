@@ -189,7 +189,7 @@ class KaijuResultsWidget(QWidget):
         self.btn_send_selection = self.__tool_button(
             kaiju_icon(),
             self.tr(
-                "Send the data selected in the current tab to Kaiju: the selected text of the "
+                "Send the data selected in the current tab to Kaiju: the selected text or signal part of the "
                 "Interpretation tab (whole messages or a part of them) or the selected rows of the Analysis tab."
             ),
         )
