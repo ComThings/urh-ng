@@ -27,6 +27,10 @@ All notable changes to URH-NG are documented here.
 - Kaiju panel: a "Send selected to Kaiju" button sends what is selected in
   the current tab: the selected text of the Interpretation tab (whole or
   partial messages) or the selected rows of the Analysis tab.
+- Kaiju panel: you can open each task's page on the Kaiju website
+  (`https://<API host>/result/<task id>`). Use the "Open in Kaiju" button of
+  the result card or "Open in Kaiju website" / "Copy Kaiju website link" in
+  the request context menu. The link is also shown in the Raw JSON tab.
 - Plugin API: `ProtocolPlugin.get_interpretation_action()` can return a list
   of actions. `TextEditProtocolView.selected_bit_ranges()` gives the bits
   selected on each line.

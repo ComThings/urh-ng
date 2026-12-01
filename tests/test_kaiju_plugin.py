@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QTextCursor
+from PyQt6.QtGui import QDesktopServices, QTextCursor
 from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from tests.QtTestCase import QtTestCase
@@ -650,3 +650,29 @@ class TestKaijuPluginGUI(QtTestCase):
             self.assertEqual(self.plugin.send_selection(), [])
         information.assert_called_once()
         self.assertEqual(len(self.server.requests), 2)
+
+    def test_open_result_on_kaiju_website(self):
+        port = self.server.server.server_address[1]
+        self.assertEqual(
+            self.plugin.result_url(TASK_ID), "http://127.0.0.1:{}/result/{}".format(port, TASK_ID)
+        )
+        self.plugin.url = KaijuPluginModule.DEFAULT_URL
+        self.assertEqual(
+            self.plugin.result_url(TASK_ID), "https://rolling.pandwarf.com/result/{}".format(TASK_ID)
+        )
+        self.assertEqual(self.plugin.result_url(""), "")
+        self.plugin.url = self.server.url
+
+        self.send_message(1)
+        card = self.plugin.results_widget.result_card
+        url = self.plugin.result_url(TASK_ID)
+        self.assertTrue(card.btn_open_in_kaiju.isEnabled())
+        self.assertEqual(card.btn_open_in_kaiju.toolTip(), url)
+        with mock.patch.object(QDesktopServices, "openUrl", return_value=True) as open_url:
+            card.btn_open_in_kaiju.click()
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args[0][0].toString(), url)
+
+        # No task id yet: no link
+        card.show_result({"request": None, "status": "Sending..."})
+        self.assertFalse(card.btn_open_in_kaiju.isEnabled())

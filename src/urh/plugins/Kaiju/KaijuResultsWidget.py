@@ -2,8 +2,8 @@ import json
 import time
 import uuid
 
-from PyQt6.QtCore import QSize, Qt, pyqtSlot
-from PyQt6.QtGui import QAction, QBrush, QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QSize, Qt, QUrl, pyqtSlot
+from PyQt6.QtGui import QAction, QBrush, QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -126,6 +126,7 @@ class KaijuResultsWidget(QWidget):
         image_cache=None,
         go_to_messages=None,
         send_selection=None,
+        result_url=None,
         parent=None,
     ):
         """
@@ -137,12 +138,15 @@ class KaijuResultsWidget(QWidget):
                                Without it, the Go to messages button stays disabled.
         :param send_selection: sends the data selected in URH to Kaiju: send_selection() -> list of KaijuJob.
                                Without it, the Send selected to Kaiju button is hidden.
+        :param result_url: returns the page of a task on the Kaiju website: result_url(task_id) -> str.
+                           Without it, the results cannot be opened on the website.
         :param parent: parent widget
         """
         super().__init__(parent)
         self.job_factory = job_factory
         self.go_to_messages = go_to_messages
         self.send_selection = send_selection
+        self.result_url = result_url
         self.jobs = []  # type: list[KaijuJob]
         self.results = {}  # type: dict[KaijuJob, dict]
         # Description and sent messages of each job, kept apart from results as they are not JSON
@@ -243,6 +247,7 @@ class KaijuResultsWidget(QWidget):
         header.customContextMenuRequested.connect(self.on_header_context_menu_requested)
         self.result_card.go_to_messages_clicked.connect(self.on_go_to_messages_clicked)
         self.result_card.poll_task_clicked.connect(self.on_btn_poll_task_clicked)
+        self.result_card.open_in_kaiju_clicked.connect(self.on_open_in_kaiju_clicked)
         self.result_card.btn_poll_task.setEnabled(job_factory is not None)
 
         self.__update_summary()
@@ -471,10 +476,13 @@ class KaijuResultsWidget(QWidget):
             job.task_id,
             source,
             bool(messages) and self.go_to_messages is not None,
+            self.job_result_url(job),
         )
 
         if job.task_id:
             QTreeWidgetItem(self.tree_details, [self.tr("Task id"), job.task_id])
+        if self.job_result_url(job):
+            QTreeWidgetItem(self.tree_details, [self.tr("Kaiju website"), self.job_result_url(job)])
         QTreeWidgetItem(self.tree_details, [self.tr("Status"), result.get("status", "")])
         if "error" in result:
             QTreeWidgetItem(self.tree_details, [self.tr("Error"), result["error"]])
@@ -518,6 +526,33 @@ class KaijuResultsWidget(QWidget):
                 self.__add_detail(item, str(i), v)
         else:
             item.setText(1, "" if value is None else str(value))
+
+    def job_result_url(self, job: KaijuJob) -> str:
+        """
+        Return the page of the task of a job on the Kaiju website.
+
+        :param job: listed job, or None
+        :return: the URL, "" if the job has no task id yet or the website is unknown
+        """
+        if job is None or not job.task_id or self.result_url is None:
+            return ""
+        return self.result_url(job.task_id)
+
+    def open_in_kaiju(self, job: KaijuJob) -> bool:
+        """
+        Open the page of the task of a job on the Kaiju website in the web browser.
+
+        :param job: listed job, or None
+        :return: True if the browser was asked to open the page
+        """
+        url = self.job_result_url(job)
+        if not url:
+            return False
+        return QDesktopServices.openUrl(QUrl(url))
+
+    @pyqtSlot()
+    def on_open_in_kaiju_clicked(self):
+        self.open_in_kaiju(self.__item_job(self.tree_requests.currentItem()))
 
     @pyqtSlot()
     def on_btn_send_selection_clicked(self):
@@ -641,6 +676,10 @@ class KaijuResultsWidget(QWidget):
         copy_id_action = menu.addAction(self.tr("Copy task id"))
         copy_id_action.setEnabled(bool(job.task_id))
         copy_result_action = menu.addAction(self.tr("Copy result as JSON"))
+        open_action = menu.addAction(kaiju_icon(), self.tr("Open in Kaiju website"))
+        open_action.setEnabled(bool(self.job_result_url(job)))
+        copy_link_action = menu.addAction(self.tr("Copy Kaiju website link"))
+        copy_link_action.setEnabled(bool(self.job_result_url(job)))
         menu.addSeparator()
         cancel_action = menu.addAction(self.tr("Stop polling"))
         cancel_action.setEnabled(self.is_polling(job))
@@ -653,6 +692,10 @@ class KaijuResultsWidget(QWidget):
             QApplication.clipboard().setText(job.task_id)
         elif action == copy_result_action:
             QApplication.clipboard().setText(json.dumps(self.results[job], indent=2))
+        elif action == open_action:
+            self.open_in_kaiju(job)
+        elif action == copy_link_action:
+            QApplication.clipboard().setText(self.job_result_url(job))
         elif action == cancel_action:
             job.cancel()
         elif action == poll_task_action:

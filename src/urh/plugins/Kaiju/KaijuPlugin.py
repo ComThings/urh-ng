@@ -1,5 +1,6 @@
 import os
 import threading
+import urllib.parse
 
 from PyQt6.QtCore import QItemSelection, QItemSelectionModel, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QAction
@@ -13,6 +14,9 @@ from urh.plugins.Kaiju.KaijuResultsWidget import KaijuResultsWidget
 from urh.plugins.Plugin import ProtocolPlugin
 
 DEFAULT_URL = "https://rolling.pandwarf.com/api/v1"
+
+# Page of a task on the Kaiju website, relative to the host of the API URL
+RESULT_PAGE_PATH = "/result/{task_id}"
 
 # Index of the Plugins tab in the options dialog
 OPTIONS_PLUGINS_TAB_INDEX = 3
@@ -57,6 +61,18 @@ class KaijuPlugin(ProtocolPlugin):
     @property
     def is_configured(self) -> bool:
         return bool(self.url.strip() and self.token.strip())
+
+    def result_url(self, task_id: str) -> str:
+        """
+        Return the page of a task on the Kaiju website, on the host of the API URL.
+
+        :param task_id: Kaiju task id
+        :return: the URL, "" without task id
+        """
+        if not task_id:
+            return ""
+        parts = urllib.parse.urlsplit(self.url.strip() or DEFAULT_URL)
+        return "{}://{}{}".format(parts.scheme, parts.netloc, RESULT_PAGE_PATH.format(task_id=task_id))
 
     def create_client(self, timeout: float = 30) -> KaijuClient:
         """
@@ -247,6 +263,7 @@ class KaijuPlugin(ProtocolPlugin):
             image_cache=self.image_cache,
             go_to_messages=self.go_to_messages,
             send_selection=self.send_selection,
+            result_url=self.result_url,
         )
         self.dock = QDockWidget("Kaiju", self.main_window)
         self.dock.setObjectName("dockKaiju")
