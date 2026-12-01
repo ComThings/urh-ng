@@ -217,13 +217,16 @@ class TestKaijuPayload(unittest.TestCase):
         self.assertEqual(body["frequency"], 433920000)
         self.assertEqual(body["samplingRate"], 4000)
         self.assertEqual(body["modulation"], 48)
+        self.assertEqual(body["origin"], "API URH-NG")
 
     def test_build_body_skips_invalid_rf_parameters(self):
         msg = Message([1, 0, 1, 1, 0, 0, 0, 0], pause=0, message_type=MessageType("test"), samples_per_symbol=100)
         body = KaijuPayload.build_request_body(
             [msg], [FakeSignal(1e6, "PSK")], KaijuPayload.FORMAT_HEX, False, True, 2.4e9
         )
-        self.assertEqual(body, {"rawHexStream": "b0", "samplingRate": 10000})
+        self.assertEqual(
+            body, {"rawHexStream": "b0", "origin": "API URH-NG", "samplingRate": 10000}
+        )
 
     def test_slice_message_keeps_sample_positions(self):
         msg = Message([1, 1, 0, 1, 0, 0], pause=500, message_type=None, samples_per_symbol=100)
