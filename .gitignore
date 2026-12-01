@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -84,6 +84,8 @@ src/urh/cythonext/*.cpp
 src/urh/dev/native/lib/*.html
 src/urh/dev/native/lib/*.c
 src/urh/dev/native/lib/*.cpp
+# SDR driver libraries fetched by data/windows/fetch_sdr_libs.ps1
+src/urh/dev/native/lib/shared/
 /tests/show_gui
 src/urh/*.txt
 src/urh/URHProject.xml
