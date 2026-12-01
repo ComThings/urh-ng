@@ -16,33 +16,38 @@ archives = {}
 """:type: dict of [str, str]
    :param: archives[extracted_filename] = filename"""
 
-RECENT_PATH_KEY = "recent_path"
+# Each kind of dialog remembers its own last folder, also across restarts
+RECENT_OPEN_KEY = "recent_open_path"
+RECENT_FOLDER_KEY = "recent_folder_path"
+RECENT_SAVE_KEY = "recent_save_path"
+# Folder shared by all dialogs before they had their own, used until a dialog saves its own folder
+LEGACY_RECENT_PATH_KEY = "recent_path"
 
 
-def __read_recent_path() -> str:
+def get_recent_path(key: str) -> str:
     """
-    Read the last folder used by an open or save dialog from the settings.
+    Return the folder a file dialog starts in.
 
-    :return: the saved folder, or the home folder if it was never saved or no longer exists
+    :param key: one of RECENT_OPEN_KEY, RECENT_FOLDER_KEY, RECENT_SAVE_KEY
+    :return: the last folder used by this kind of dialog, or the home folder if it was never saved or no longer exists
     """
-    path = settings.read(RECENT_PATH_KEY, QDir.homePath(), str)
-    return path if os.path.isdir(path) else QDir.homePath()
+    for path in (settings.read(key, "", str), settings.read(LEGACY_RECENT_PATH_KEY, "", str)):
+        if path and os.path.isdir(path):
+            return path
+    return QDir.homePath()
 
 
-RECENT_PATH = __read_recent_path()
-
-
-def set_recent_path(path: str):
+def set_recent_path(key: str, path: str):
     """
-    Remember the folder used by the last open or save dialog, also across restarts.
+    Remember the last folder used by a kind of file dialog.
 
-    :param path: folder to start the next open or save dialog in, ignored if it does not exist
+    :param key: one of RECENT_OPEN_KEY, RECENT_FOLDER_KEY, RECENT_SAVE_KEY
+    :param path: folder to start the next dialog of this kind in, ignored if it does not exist
     :return: None
     """
-    global RECENT_PATH
     if path and os.path.isdir(path):
-        RECENT_PATH = path
-        settings.write(RECENT_PATH_KEY, path)
+        settings.write(key, path)
+
 
 SIGNAL_FILE_EXTENSIONS_BY_TYPE = {
     np.int8: ".complex16s",
@@ -90,7 +95,10 @@ def __get__name_filter_for_signals() -> str:
 def get_open_dialog(
     directory_mode=False, parent=None, name_filter="full"
 ) -> QFileDialog:
-    dialog = QFileDialog(parent=parent, directory=RECENT_PATH)
+    dialog = QFileDialog(
+        parent=parent,
+        directory=get_recent_path(RECENT_FOLDER_KEY if directory_mode else RECENT_OPEN_KEY),
+    )
 
     if directory_mode:
         dialog.setFileMode(QFileDialog.FileMode.Directory)
@@ -151,7 +159,9 @@ def ask_save_file_name(
         name_filter = EVERYTHING_FILE_FILTER
 
     filename = None
-    dialog = QFileDialog(directory=RECENT_PATH, caption=caption, filter=name_filter)
+    dialog = QFileDialog(
+        directory=get_recent_path(RECENT_SAVE_KEY), caption=caption, filter=name_filter
+    )
     dialog.setFileMode(QFileDialog.FileMode.AnyFile)
     dialog.setLabelText(QFileDialog.DialogLabel.Accept, "Save")
     dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
@@ -165,7 +175,7 @@ def ask_save_file_name(
         filename = dialog.selectedFiles()[0]
 
     if filename:
-        set_recent_path(os.path.split(filename)[0])
+        set_recent_path(RECENT_SAVE_KEY, os.path.split(filename)[0])
 
     return filename
 

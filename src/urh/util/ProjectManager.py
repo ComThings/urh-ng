@@ -261,7 +261,7 @@ class ProjectManager(QObject):
         if self.project_file is not None or close_all:
             # Close existing project (if any) or existing files if requested
             self.main_controller.close_all_files()
-        FileOperator.set_recent_path(path)
+        FileOperator.set_recent_path(FileOperator.RECENT_FOLDER_KEY, path)
         util.PROJECT_PATH = path
         self.project_path = path
         self.project_file = os.path.join(self.project_path, settings.PROJECT_FILE)

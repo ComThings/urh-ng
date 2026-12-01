@@ -533,7 +533,9 @@ class MainController(QMainWindow):
 
             if filename not in FileOperator.archives:
                 # Files extracted from an archive live in the temp folder
-                FileOperator.set_recent_path(os.path.split(filename)[0])
+                FileOperator.set_recent_path(
+                    FileOperator.RECENT_OPEN_KEY, os.path.split(filename)[0]
+                )
 
             if filename.endswith(".complex"):
                 self.add_signalfile(
@@ -1050,7 +1052,9 @@ class MainController(QMainWindow):
                     self.project_manager.set_project_folder(folder)
                 else:
                     self.setCursor(Qt.CursorShape.WaitCursor)
-                    FileOperator.set_recent_path(os.path.split(file_names[0])[0])
+                    FileOperator.set_recent_path(
+                        FileOperator.RECENT_OPEN_KEY, os.path.split(file_names[0])[0]
+                    )
                     file_names = FileOperator.uncompress_archives(
                         file_names, QDir.tempPath()
                     )
