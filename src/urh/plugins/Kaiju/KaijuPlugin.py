@@ -246,6 +246,7 @@ class KaijuPlugin(ProtocolPlugin):
             job_factory=self.create_job,
             image_cache=self.image_cache,
             go_to_messages=self.go_to_messages,
+            send_selection=self.send_selection,
         )
         self.dock = QDockWidget("Kaiju", self.main_window)
         self.dock.setObjectName("dockKaiju")
@@ -362,32 +363,123 @@ class KaijuPlugin(ProtocolPlugin):
         if not rows:
             return None
 
-        controller = getattr(parent, "controller", None)
-        rows_for_protocols = getattr(controller, "rows_for_protocols", {})
-        protocols = []
-        for row in rows:
-            owner = next(
-                (p for p, p_rows in rows_for_protocols.items() if row in p_rows), None
-            )
-            protocols.append(owner)
-
         messages = [protocol.messages[row] for row in rows]
-        return self.__create_action(parent, messages, protocols)
+        return self.__create_action(parent, messages, self.__row_protocols(parent, rows))
+
+    @staticmethod
+    def __row_protocols(table, rows: list) -> list:
+        """
+        Return the protocol owning each row of the protocol table of the Analysis tab.
+
+        :param table: protocol table of the Analysis tab
+        :param rows: rows of the table
+        :return: protocol of each row, None if unknown
+        :rtype: list of ProtocolAnalyzer
+        """
+        controller = getattr(table, "controller", None)
+        rows_for_protocols = getattr(controller, "rows_for_protocols", {})
+        return [
+            next((p for p, p_rows in rows_for_protocols.items() if row in p_rows), None)
+            for row in rows
+        ]
 
     def get_interpretation_action(self, parent, protocol, messages: list, view: int):
         """
-        Return the action sending the messages selected in the Interpretation tab to Kaiju.
+        Return the actions sending the data selected in the Interpretation tab to Kaiju.
+        When only a part of the messages is selected, a first action sends the selected bits only.
 
         :param parent: text view showing the demodulated data
         :param protocol: protocol of the signal
         :type protocol: ProtocolAnalyzer
-        :param messages: selected messages
+        :param messages: messages covered by the selection
         :type messages: list of Message
-        :param view: not used
-        :return: the action
-        :rtype: QAction
+        :param view: not used, the text view knows its view
+        :return: the action sending the whole messages, preceded by the one sending the selected bits
+        :rtype: QAction | list of QAction
         """
-        return self.__create_action(parent, messages, [protocol] * len(messages))
+        whole_action = self.__create_action(parent, messages, [protocol] * len(messages))
+        ranges = self.__partial_ranges(parent)
+        if not ranges:
+            return whole_action
+
+        num_bits = sum(end - start for _, start, end, _ in ranges)
+        text = "Send selected {} bit{} to Kaiju".format(num_bits, "s" if num_bits > 1 else "")
+        action = QAction(self.icon, text, parent)
+        action.setToolTip("Analyze only the selected part of the messages with Kaiju")
+        action.triggered.connect(lambda: self.send_bit_ranges(parent, protocol, ranges))
+        return [action, whole_action]
+
+    @staticmethod
+    def __partial_ranges(text_view) -> list:
+        """
+        Return the bits selected in a text view of the Interpretation tab if they are not whole messages.
+
+        :param text_view: text view showing the demodulated data
+        :return: the selected bit ranges (see TextEditProtocolView.selected_bit_ranges),
+                 empty when nothing or only whole messages are selected
+        """
+        if not hasattr(text_view, "selected_bit_ranges"):
+            return []
+        ranges = text_view.selected_bit_ranges()
+        messages = text_view.messages
+        if all(start == 0 and end == len(messages[i].plain_bits) for i, start, end, _ in ranges):
+            return []
+        return ranges
+
+    def send_bit_ranges(self, parent, protocol, ranges: list):
+        """
+        Send parts of the messages of a signal to Kaiju.
+
+        :param parent: text view showing the demodulated data
+        :param protocol: protocol of the signal
+        :type protocol: ProtocolAnalyzer
+        :param ranges: (message index, first bit, end bit excluded, keep pause) for each part
+        :return: the started jobs
+        :rtype: list of KaijuJob
+        """
+        originals = [protocol.messages[i] for i, _, _, _ in ranges]
+        parts = [
+            KaijuPayload.slice_message(msg, start, end, pause)
+            for msg, (_, start, end, pause) in zip(originals, ranges)
+        ]
+        bit_ranges = [(start, end) for _, start, end, _ in ranges]
+        return self.send(parent, parts, [protocol] * len(parts), originals, bit_ranges)
+
+    def send_selection(self):
+        """
+        Send the data selected in the current tab: the selected text of the Interpretation tab
+        (whole messages or parts of them) or the selected rows of the Analysis tab.
+
+        :return: the started jobs, empty if nothing is selected
+        :rtype: list of KaijuJob
+        """
+        ui = getattr(self.main_window, "ui", None)
+        current = ui.tabWidget.currentWidget() if ui is not None else None
+
+        if current is getattr(ui, "tab_interpretation", None):
+            frames = self.main_window.signal_tab_controller.signal_frames
+            selected = [f for f in frames if f.ui.txtEdProto.selected_bit_ranges()]
+            focused = [f for f in selected if f.ui.txtEdProto.hasFocus()]
+            if selected:
+                text_view = (focused or selected)[0].ui.txtEdProto
+                protocol = text_view.protocol or (focused or selected)[0].proto_analyzer
+                ranges = text_view.selected_bit_ranges()
+                return self.send_bit_ranges(text_view, protocol, ranges)
+        elif current is getattr(ui, "tab_protocol", None):
+            controller = self.main_window.compare_frame_controller
+            table = controller.ui.tblViewProtocol
+            rows = table.selected_rows
+            if rows:
+                messages = [controller.proto_analyzer.messages[row] for row in rows]
+                return self.send(table, messages, self.__row_protocols(table, rows))
+
+        QMessageBox.information(
+            self.results_widget,
+            "Kaiju",
+            "Select messages or a part of them in the Interpretation tab, "
+            "or messages in the Analysis tab, then send them to Kaiju.",
+        )
+        return []
 
     def __create_action(self, parent, messages: list, protocols: list) -> QAction:
         """
@@ -405,7 +497,7 @@ class KaijuPlugin(ProtocolPlugin):
         action.triggered.connect(lambda: self.send(parent, messages, protocols))
         return action
 
-    def send(self, parent, messages: list, protocols: list):
+    def send(self, parent, messages: list, protocols: list, originals: list = None, bit_ranges: list = None):
         """
         Send messages to Kaiju and show the results in the Kaiju dock.
 
@@ -414,9 +506,15 @@ class KaijuPlugin(ProtocolPlugin):
         :type messages: list of Message
         :param protocols: protocol owning each message, None if unknown
         :type protocols: list of ProtocolAnalyzer
+        :param originals: message each sent message was cut from, None when whole messages are sent
+        :type originals: list of Message
+        :param bit_ranges: (first bit, end bit excluded) cut from each original message, None for whole messages
+        :type bit_ranges: list of tuple[int, int]
         :return: the started jobs
         :rtype: list of KaijuJob
         """
+        originals = originals or messages
+        bit_ranges = bit_ranges or [None] * len(messages)
         main_window = parent.window()
         if not self.is_configured:
             self.__ask_for_token(parent, main_window)
@@ -449,9 +547,11 @@ class KaijuPlugin(ProtocolPlugin):
         jobs = []
         for group, body in zip(groups, bodies):
             job = self.create_job(body)
-            source = self.__describe([messages[i] for i in group], [protocols[i] for i in group])
+            source = self.__describe(
+                [originals[i] for i in group], [protocols[i] for i in group], [bit_ranges[i] for i in group]
+            )
             if self.results_widget is not None:
-                self.results_widget.add_job(job, source, [messages[i] for i in group])
+                self.results_widget.add_job(job, source, [originals[i] for i in group])
             job.start()
             jobs.append(job)
 
@@ -461,21 +561,26 @@ class KaijuPlugin(ProtocolPlugin):
         return jobs
 
     @staticmethod
-    def __describe(messages: list, protocols: list) -> str:
+    def __describe(messages: list, protocols: list, bit_ranges: list) -> str:
         """
-        Describe sent messages as the name of their protocol and their numbers, e.g. "remote #1, #2".
+        Describe sent messages as the name of their protocol and their numbers,
+        e.g. "remote #1, #2" or "remote #3 bits 8-71" for a part of a message.
 
-        :param messages: sent messages
+        :param messages: sent messages, or the messages the sent parts were cut from
         :param protocols: protocol owning each message, None if unknown
+        :param bit_ranges: (first bit, end bit excluded) of each sent part, None for a whole message
         :return: the description
         """
         parts = {}
-        for msg, proto in zip(messages, protocols):
+        for msg, proto, bit_range in zip(messages, protocols, bit_ranges):
             name = proto.name if proto is not None else "?"
             index = next(
                 (i for i, m in enumerate(getattr(proto, "messages", [])) if m is msg), -1
             )
-            parts.setdefault(name, []).append("#{}".format(index + 1) if index >= 0 else "?")
+            number = "#{}".format(index + 1) if index >= 0 else "?"
+            if bit_range is not None:
+                number += " bits {}-{}".format(bit_range[0], bit_range[1] - 1)
+            parts.setdefault(name, []).append(number)
         return "; ".join("{} {}".format(name, ", ".join(nums)) for name, nums in parts.items())
 
     @staticmethod

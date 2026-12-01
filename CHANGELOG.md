@@ -19,6 +19,17 @@ All notable changes to URH-NG are documented here.
   plugin list in Edit > Options > Plugins.
 
 ### Added
+- Kaiju plugin: you can send part of a message from the Interpretation tab.
+  Select some bits (on one or more lines), right click and choose "Send
+  selected N bits to Kaiju". Only those bits are sent; durations keep their
+  exact sample positions, and the pause is sent only when the selection
+  includes it. "Send N messages to Kaiju" still sends the whole messages.
+- Kaiju panel: a "Send selected to Kaiju" button sends what is selected in
+  the current tab: the selected text of the Interpretation tab (whole or
+  partial messages) or the selected rows of the Analysis tab.
+- Plugin API: `ProtocolPlugin.get_interpretation_action()` can return a list
+  of actions. `TextEditProtocolView.selected_bit_ranges()` gives the bits
+  selected on each line.
 - Kaiju plugin: the remote picture (`remoteData.imageUrl`) is downloaded in a
   background thread. Only http/https URLs and `image/*` content are
   accepted, up to 5 MB. The API token is sent only to the Kaiju API host and

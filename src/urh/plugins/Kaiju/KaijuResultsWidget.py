@@ -29,6 +29,7 @@ from urh.plugins.Kaiju.KaijuResultCard import (
     STATUS_DECODED,
     STATUS_RUNNING,
     KaijuResultCard,
+    kaiju_icon,
     result_status,
 )
 
@@ -124,6 +125,7 @@ class KaijuResultsWidget(QWidget):
         job_factory=None,
         image_cache=None,
         go_to_messages=None,
+        send_selection=None,
         parent=None,
     ):
         """
@@ -133,17 +135,30 @@ class KaijuResultsWidget(QWidget):
         :type image_cache: KaijuImageCache
         :param go_to_messages: selects sent messages in the Analysis tab: go_to_messages(messages) -> bool.
                                Without it, the Go to messages button stays disabled.
+        :param send_selection: sends the data selected in URH to Kaiju: send_selection() -> list of KaijuJob.
+                               Without it, the Send selected to Kaiju button is hidden.
         :param parent: parent widget
         """
         super().__init__(parent)
         self.job_factory = job_factory
         self.go_to_messages = go_to_messages
+        self.send_selection = send_selection
         self.jobs = []  # type: list[KaijuJob]
         self.results = {}  # type: dict[KaijuJob, dict]
         # Description and sent messages of each job, kept apart from results as they are not JSON
         self.sources = {}  # type: dict[KaijuJob, tuple[str, list]]
 
         style = self.style()
+        self.btn_send_selection = self.__tool_button(
+            kaiju_icon(),
+            self.tr(
+                "Send the data selected in the current tab to Kaiju: the selected text of the "
+                "Interpretation tab (whole messages or a part of them) or the selected rows of the Analysis tab."
+            ),
+        )
+        self.btn_send_selection.setText(self.tr("Send selected to Kaiju"))
+        self.btn_send_selection.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_send_selection.setVisible(send_selection is not None)
         self.btn_stop = self.__tool_button(
             style.standardIcon(QStyle.StandardPixmap.SP_MediaStop),
             self.tr("Stop polling the selected request. The task keeps running on the Kaiju server."),
@@ -204,6 +219,8 @@ class KaijuResultsWidget(QWidget):
         self.splitter.setSizes([350, 650])
 
         toolbar_layout = QHBoxLayout()
+        toolbar_layout.addWidget(self.btn_send_selection)
+        toolbar_layout.addSpacing(10)
         toolbar_layout.addWidget(self.btn_stop)
         toolbar_layout.addWidget(self.btn_poll_task)
         toolbar_layout.addWidget(self.btn_clear)
@@ -215,6 +232,7 @@ class KaijuResultsWidget(QWidget):
         layout.addLayout(toolbar_layout)
         layout.addWidget(self.splitter, 1)
 
+        self.btn_send_selection.clicked.connect(self.on_btn_send_selection_clicked)
         self.btn_clear.clicked.connect(self.on_btn_clear_clicked)
         self.btn_stop.clicked.connect(self.on_btn_stop_clicked)
         self.btn_poll_task.clicked.connect(self.on_btn_poll_task_clicked)
@@ -500,6 +518,11 @@ class KaijuResultsWidget(QWidget):
                 self.__add_detail(item, str(i), v)
         else:
             item.setText(1, "" if value is None else str(value))
+
+    @pyqtSlot()
+    def on_btn_send_selection_clicked(self):
+        if self.send_selection is not None:
+            self.send_selection()
 
     @pyqtSlot(QTreeWidgetItem, QTreeWidgetItem)
     def on_current_request_changed(self, current: QTreeWidgetItem, _previous):

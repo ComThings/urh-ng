@@ -149,7 +149,9 @@ class TextEditProtocolView(QTextEdit):
                     act = plugin.get_interpretation_action(
                         self, self.protocol, self.selected_messages, self.cur_view
                     )
-                    if act is not None:
+                    if isinstance(act, list):
+                        plugin_actions.extend(act)
+                    elif act is not None:
                         plugin_actions.append(act)
 
             if plugin_actions:
@@ -174,6 +176,40 @@ class TextEditProtocolView(QTextEdit):
         start_msg = text[0 : cursor.selectionStart()].count("\n")
         end_msg = min(text[0 : cursor.selectionEnd()].count("\n") + 1, len(self.messages))
         return [self.messages[i] for i in range(start_msg, end_msg)]
+
+    def selected_bit_ranges(self) -> list:
+        """
+        Return the bits covered by the text selection, line by line.
+
+        :return: (message index, first bit, end bit excluded, pause selected) for each line with selected bits.
+                 The pause counts as selected only when the selection reaches the end of the message.
+        :rtype: list of tuple[int, int, int, bool]
+        """
+        cursor = self.textCursor()
+        if not self.messages or cursor.selection().isEmpty():
+            return []
+
+        text = self.toPlainText()
+        start, end = cursor.selectionStart(), cursor.selectionEnd()
+        factor = 1 if self.cur_view == 0 else 4 if self.cur_view == 1 else 8
+        index = text.count("\n", 0, start)
+        line_start = text.rfind("\n", 0, start) + 1
+        result = []
+        while index < len(self.messages) and line_start <= end:
+            line_end = text.find("\n", line_start)
+            if line_end == -1:
+                line_end = len(text)
+            column_start = max(start, line_start) - line_start
+            column_end = min(end, line_end) - line_start
+            num_bits = len(self.messages[index].plain_bits)
+            first_bit = min(column_start * factor, num_bits)
+            end_bit = min(column_end * factor, num_bits)
+            if end_bit > first_bit:
+                pause = end_bit == num_bits and "[" in text[line_start + column_start : line_start + column_end]
+                result.append((index, first_bit, end_bit, pause))
+            index += 1
+            line_start = line_end + 1
+        return result
 
     def contextMenuEvent(self, event: QContextMenuEvent):
         menu = self.create_context_menu()
