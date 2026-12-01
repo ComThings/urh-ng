@@ -77,7 +77,11 @@ def compiler_has_function(
             devnull = open(os.devnull, "w")
             old_stderr = os.dup(sys.stderr.fileno())
             os.dup2(devnull.fileno(), sys.stderr.fileno())
-            objects = compiler.compile([file_name], include_dirs=include_dirs)
+            # Without output_dir, MSVC drops the drive of the absolute source path and writes
+            # the object relative to the CWD (<cwd>\Users\...\Temp\urh-*\*.obj)
+            objects = compiler.compile(
+                [file_name], output_dir=tmp_dir, include_dirs=include_dirs
+            )
             compiler.link_executable(
                 objects,
                 os.path.join(tmp_dir, "a.out"),
@@ -105,7 +109,10 @@ def check_api_version(
             with open(file_name, "w") as f:
                 f.write(api_version_code)
 
-            objects = compiler.compile([file_name], include_dirs=include_dirs)
+            # output_dir keeps the object in tmp_dir, see compiler_has_function
+            objects = compiler.compile(
+                [file_name], output_dir=tmp_dir, include_dirs=include_dirs
+            )
             check_api_program = os.path.join(tmp_dir, "check_api")
             compiler.link_executable(
                 objects,
