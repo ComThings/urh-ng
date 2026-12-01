@@ -100,12 +100,33 @@ function Get-InnoSetupCompiler {
     return $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
+function Remove-BuildDir {
+    <#
+    .SYNOPSIS
+        Delete build folders, retrying while files are briefly locked, and fail if one remains.
+    .DESCRIPTION
+        Fresh executables are often held for a few seconds by antivirus scans or Explorer.
+        A leftover pyinstaller folder makes pyinstaller_helper.py fail with FileExistsError.
+    .PARAMETER Paths
+        Folders to delete; missing ones are ignored.
+    #>
+    param([string[]]$Paths)
+    foreach ($path in $Paths) {
+        for ($attempt = 1; (Test-Path $path) -and $attempt -le 10; $attempt++) {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $path
+            if (Test-Path $path) { Start-Sleep -Seconds 2 }
+        }
+        if (Test-Path $path) {
+            throw "Cannot delete '$path': a file is in use. Close URH and any Explorer window on it, then retry."
+        }
+    }
+}
+
 Push-Location $RepoRoot
 try {
     if ($Clean) {
         Write-Stage "Cleaning"
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
-            $VenvDir, "build", "pyinstaller", "urh_build", "urh_debug_build", "urh_cli_build", $DistDir
+        Remove-BuildDir @($VenvDir, "build", "pyinstaller", "urh_build", "urh_debug_build", "urh_cli_build", $DistDir)
         Get-ChildItem -Path "src\urh" -Recurse -Include "*.pyd", "*.cpp", "*.c" -File |
             Where-Object { $_.DirectoryName -match "cythonext|dev\\native\\lib" } |
             Remove-Item -Force
@@ -149,8 +170,7 @@ try {
     Remove-Item Env:\PYTHONPATH
 
     Write-Stage "PyInstaller"
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
-        "pyinstaller", "urh_build", "urh_debug_build", "urh_cli_build"
+    Remove-BuildDir @("pyinstaller", "urh_build", "urh_debug_build", "urh_cli_build")
     Invoke-Step $VenvPython @("data\pyinstaller_helper.py")
     if (-not (Test-Path "pyinstaller\urh\urh.exe")) {
         throw "PyInstaller did not produce pyinstaller\urh\urh.exe"

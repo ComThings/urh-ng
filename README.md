@@ -133,14 +133,41 @@ pip install urh-ng
 The build scripts in [`data/windows`](data/windows) produce an installer and a portable zip. Both bundle native support
 for HackRF, RTL-SDR, AirSpy, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay and HydraSDR.
 
-```powershell
+**One click:** double-click `build_windows.bat` at the repository root. It installs the missing toolchain (Python 3.13,
+VS 2022 Build Tools (C++), Inno Setup 6, Git via winget), builds the installer and the portable zip, then opens `dist`.
+
+**From `cmd`**, run from the repository root:
+
+```bat
 git clone https://github.com/PentHertz/urh-ng.git
 cd urh-ng
-# One time: Python 3.13, VS 2022 Build Tools (C++), Inno Setup 6, Git via winget
+rem Toolchain + build in one go (options are forwarded to the build)
+build_windows.bat
+rem Or step by step
+data\windows\install_toolchain.cmd
+data\windows\build_windows.cmd
+```
+
+**From PowerShell**, call the scripts directly:
+
+```powershell
 powershell -ExecutionPolicy Bypass -File data\windows\install_toolchain.ps1
-# Open a new terminal, then build
 powershell -ExecutionPolicy Bypass -File data\windows\build_windows.ps1
 ```
+
+Common build variants (`cmd`; the same options work with the `.ps1` scripts):
+
+| Command | Effect |
+|---------|--------|
+| `data\windows\build_windows.cmd -Clean` | full rebuild: delete `.venv`, compiled extensions, SDR libs and previous outputs first |
+| `data\windows\build_windows.cmd -RunTests` | also run `pytest tests` before packaging |
+| `data\windows\build_windows.cmd -SkipInstaller` | portable zip only, no Inno Setup needed |
+| `data\windows\build_windows.cmd -HarogicSdkDir C:\SDK\HTRA -SignalHoundSdkDir C:\SDK\SignalHound` | include the vendor SDK backends |
+| `data\windows\fetch_sdr_libs.cmd -Force` | download the SDR driver libraries again |
+| `.venv\Scripts\python.exe src\urh\cythonext\build.py` | recompile only the Cython extensions after editing a `.pyx`/`.pxd` |
+
+`build_windows.bat` pauses at the end so a double-clicked window stays open; set `URH_NO_PAUSE=1` to skip the pause in
+scripts. The `.cmd` and `.bat` files exit with a non-zero code when the build fails.
 
 Outputs:
 - `dist\Universal.Radio.Hacker-<version>-x64.exe`: installer
@@ -153,7 +180,12 @@ See [BUILD_WINDOWS.md](data/windows/BUILD_WINDOWS.md) for all options.
 #### Running
 - Installer: start **Universal Radio Hacker** from the Start menu.
 - Portable: run `urh.exe`. To see the logs, run `urh_debug.exe` instead.
-- From the build tree, without packaging:
+- From the build tree, without packaging (`cmd`):
+  ```bat
+  set PYTHONPATH=src
+  .venv\Scripts\python.exe src\urh\main.py
+  ```
+  PowerShell:
   ```powershell
   $env:PYTHONPATH = "src"
   .venv\Scripts\python.exe src\urh\main.py
