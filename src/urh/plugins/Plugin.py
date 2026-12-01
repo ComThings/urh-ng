@@ -3,7 +3,7 @@ import os
 
 from PyQt6 import uic
 from PyQt6.QtCore import QObject, pyqtSignal, Qt, QSettings
-from PyQt6.QtGui import QUndoCommand, QUndoStack
+from PyQt6.QtGui import QIcon, QUndoCommand, QUndoStack
 
 from urh.util.Logger import logger
 
@@ -17,6 +17,7 @@ class Plugin(QObject):
         self.name = name
         self.plugin_path = ""
         self.description = ""
+        self.icon_file = ""  # icon file name in the plugin folder, "" for no icon
         self.__settings_frame = None
         self.qsettings = QSettings(
             QSettings.Format.IniFormat,
@@ -51,6 +52,18 @@ class Plugin(QObject):
             self.__enabled = value
             self.enabled_changed.emit()
 
+    @property
+    def icon(self) -> QIcon:
+        """
+        Icon of the plugin, loaded from icon_file in the plugin folder.
+
+        :return: the icon, a null icon if the plugin has none
+        :rtype: QIcon
+        """
+        if not self.icon_file:
+            return QIcon()
+        return QIcon(os.path.join(self.plugin_path, self.icon_file))
+
     def load_description(self):
         descr_file = os.path.join(self.plugin_path, "descr.txt")
         try:
@@ -72,6 +85,17 @@ class Plugin(QObject):
 
         :param tab_widget: tab widget of the Analysis tab
         :type tab_widget: QTabWidget
+        :return: None
+        """
+        pass
+
+    def set_main_window(self, main_window):
+        """
+        Give the plugin access to the main window, so it can add dock widgets or menu actions.
+        The default implementation ignores it.
+
+        :param main_window: main window of URH
+        :type main_window: QMainWindow
         :return: None
         """
         pass
