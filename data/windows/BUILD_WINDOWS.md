@@ -3,11 +3,22 @@
 The scripts in this folder build URH-NG the same way as the Windows job in
 `.github/workflows/ci.yml`. Run them from any directory. They resolve the repository root themselves.
 
+Each PowerShell script has a `.cmd` wrapper with the same name for `cmd` users. The wrappers forward all options and
+return the script's exit code.
+
+## One-click build
+
+Double-click `build_windows.bat` at the repository root, or run it from `cmd`. It runs the toolchain step, reloads PATH
+so freshly installed tools are found, builds everything, then opens `dist`. Options are forwarded to the build
+(`build_windows.bat -Clean -SkipInstaller`). Set `URH_NO_PAUSE=1` to skip the final pause when calling it from a script.
+
 ## 1. Toolchain
 
-```powershell
-powershell -ExecutionPolicy Bypass -File data\windows\install_toolchain.ps1
+```bat
+data\windows\install_toolchain.cmd
 ```
+
+PowerShell: `powershell -ExecutionPolicy Bypass -File data\windows\install_toolchain.ps1`
 
 The script uses winget to install anything that is missing:
 
@@ -53,7 +64,7 @@ At compile time, `ExtensionHelper.py` builds a native backend for each SDR whose
 | Harogic | vendor Windows SDK, passed with `-HarogicSdkDir` (the PentHertz `Install_HTRA_SDK.zip` is Linux-only) |
 | Signal Hound BB60 | vendor SDK `bb_api.dll`, passed with `-SignalHoundSdkDir` (loaded through ctypes, nothing to compile) |
 
-Downloads are cached in `build\windows-deps`. Run `fetch_sdr_libs.ps1 -Force` to download them again.
+Downloads are cached in `build\windows-deps`. Run `data\windows\fetch_sdr_libs.cmd -Force` to download them again.
 
 The build prints the backend status (`data\check_native_backends.py`). Harogic, HydraSDR and SignalHound are optional,
 so if one of them is missing the build still continues.
