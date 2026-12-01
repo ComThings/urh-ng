@@ -2,6 +2,31 @@
 
 All notable changes to URH-NG are documented here.
 
+## [0.0.3] - Kaiju Edition - 2026-12-01
+
+### Added
+- Kaiju plugin: send the messages selected in the Interpretation or Analysis
+  tab to the Kaiju rolling code analyzer (`analyze/detailed`) as bits, hex or
+  pulse durations, with the frequency, symbol rate and modulation. The task is
+  polled and the decoded remote (type, brand, model, serial number, sync
+  counter, button, cipher) is shown in a Kaiju tab of the Analysis tab. A
+  settings panel holds the API URL, the API token (with a connection test),
+  the data format and the polling options. Polling can be stopped and
+  restarted with another task id.
+- Plugin API: `ProtocolPlugin.get_interpretation_action()` adds plugin actions
+  to the Interpretation text view, `Plugin.set_analysis_tab_widget()` lets a
+  plugin add a tab to the Analysis tab.
+
+### Fixed
+- Plugins were always treated as enabled because `Plugin.enabled` returned a
+  `Qt.CheckState`, which is always truthy in PyQt6. Disabled plugins no longer
+  add menu entries or buttons.
+
+### Chores
+- Bumped version to `0.0.3`, named "Kaiju Edition" (shown in About and
+  `urh --version`; `src/urh/version.py` still prints the bare version for
+  packaging scripts).
+
 ## [0.0.2] - 2026-07-10
 
 ### Build system

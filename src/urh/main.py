@@ -87,7 +87,7 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--version":
         import urh.version
 
-        print(urh.version.VERSION)
+        print(urh.version.FULL_VERSION)
         sys.exit(0)
 
     if GENERATE_UI and not hasattr(sys, "frozen"):
