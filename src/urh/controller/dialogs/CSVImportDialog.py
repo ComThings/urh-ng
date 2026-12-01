@@ -198,12 +198,14 @@ class CSVImportDialog(QDialog):
         filename, _ = QFileDialog.getOpenFileName(
             self,
             self.tr("Choose file"),
-            directory=FileOperator.RECENT_PATH,
+            directory=FileOperator.get_recent_path(FileOperator.RECENT_OPEN_KEY),
             filter="CSV files (*.csv);;All files (*.*)",
         )
 
         if filename:
-            FileOperator.set_recent_path(os.path.split(filename)[0])
+            FileOperator.set_recent_path(
+                FileOperator.RECENT_OPEN_KEY, os.path.split(filename)[0]
+            )
             self.ui.lineEditFilename.setText(filename)
             self.ui.lineEditFilename.editingFinished.emit()
 

@@ -806,11 +806,13 @@ class GeneratorTabController(QWidget):
         filename, _ = QFileDialog.getSaveFileName(
             self,
             self.tr("Choose file"),
-            directory=FileOperator.RECENT_PATH,
+            directory=FileOperator.get_recent_path(FileOperator.RECENT_SAVE_KEY),
             filter="SUB files (*.sub);;All files (*.*)",
         )
         if len(filename) > 0:
-            FileOperator.set_recent_path(os.path.split(filename)[0])
+            FileOperator.set_recent_path(
+                FileOperator.RECENT_SAVE_KEY, os.path.split(filename)[0]
+            )
             if not filename.endswith(".sub"):
                 filename = filename + ".sub"
 

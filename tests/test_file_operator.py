@@ -82,23 +82,41 @@ class TestFileOperator(QtTestCase):
         d2 = FileOperator.get_open_dialog(directory_mode=True)
         self.assertEqual(d2.fileMode(), QFileDialog.FileMode.Directory)
 
-    def test_recent_path_is_persisted(self):
-        original_value = settings.read(FileOperator.RECENT_PATH_KEY, "", str)
-        original_recent_path = FileOperator.RECENT_PATH
+    def test_recent_paths_are_separate_and_persisted(self):
+        keys = (
+            FileOperator.RECENT_OPEN_KEY,
+            FileOperator.RECENT_FOLDER_KEY,
+            FileOperator.RECENT_SAVE_KEY,
+            FileOperator.LEGACY_RECENT_PATH_KEY,
+        )
+        original_values = {key: settings.read(key, "", str) for key in keys}
+        temp_dirs = [tempfile.mkdtemp() for _ in range(4)]
         try:
-            temp_dir = tempfile.mkdtemp()
-            FileOperator.set_recent_path(temp_dir)
-            self.assertEqual(FileOperator.RECENT_PATH, temp_dir)
-            self.assertEqual(settings.read(FileOperator.RECENT_PATH_KEY, "", str), temp_dir)
-            self.assertEqual(
-                QDir(FileOperator.get_open_dialog().directory().absolutePath()),
-                QDir(temp_dir),
-            )
+            for key in keys:
+                settings.write(key, "")
+            open_dir, folder_dir, save_dir, legacy_dir = temp_dirs
+
+            # Before a dialog saves its own folder, it starts in the legacy shared folder
+            settings.write(FileOperator.LEGACY_RECENT_PATH_KEY, legacy_dir)
+            self.assertEqual(FileOperator.get_recent_path(FileOperator.RECENT_SAVE_KEY), legacy_dir)
+
+            FileOperator.set_recent_path(FileOperator.RECENT_OPEN_KEY, open_dir)
+            FileOperator.set_recent_path(FileOperator.RECENT_FOLDER_KEY, folder_dir)
+            FileOperator.set_recent_path(FileOperator.RECENT_SAVE_KEY, save_dir)
 
             # A missing folder is not remembered
-            FileOperator.set_recent_path(os.path.join(temp_dir, "missing"))
-            self.assertEqual(FileOperator.RECENT_PATH, temp_dir)
-            os.rmdir(temp_dir)
+            FileOperator.set_recent_path(FileOperator.RECENT_SAVE_KEY, os.path.join(save_dir, "missing"))
+
+            self.assertEqual(FileOperator.get_recent_path(FileOperator.RECENT_OPEN_KEY), open_dir)
+            self.assertEqual(FileOperator.get_recent_path(FileOperator.RECENT_FOLDER_KEY), folder_dir)
+            self.assertEqual(FileOperator.get_recent_path(FileOperator.RECENT_SAVE_KEY), save_dir)
+
+            open_dialog = FileOperator.get_open_dialog(directory_mode=False)
+            folder_dialog = FileOperator.get_open_dialog(directory_mode=True)
+            self.assertEqual(QDir(open_dialog.directory().absolutePath()), QDir(open_dir))
+            self.assertEqual(QDir(folder_dialog.directory().absolutePath()), QDir(folder_dir))
         finally:
-            FileOperator.RECENT_PATH = original_recent_path
-            settings.write(FileOperator.RECENT_PATH_KEY, original_value)
+            for key, value in original_values.items():
+                settings.write(key, value)
+            for temp_dir in temp_dirs:
+                os.rmdir(temp_dir)
