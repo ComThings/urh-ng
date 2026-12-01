@@ -63,6 +63,26 @@ See [SUPPORTED_PROTOCOLS.md](SUPPORTED_PROTOCOLS.md) for the full list.
 
 See [CRYPTO_TOOLKIT.md](CRYPTO_TOOLKIT.md) for full details.
 
+### Kaiju Rolling Code Analysis
+
+The **Kaiju plugin** sends demodulated messages to [Kaiju](https://rolling.pandwarf.com), the rolling code analyzer of PandwaRF, and shows the decoded remote: type, brand, model, picture, serial number, sync counter, button, cipher, and more.
+
+**Setup**
+
+1. Enable the plugin in **Edit -> Options -> Plugins -> Kaiju** (disabled by default)
+2. Paste your **API token** in the plugin settings. Get it in Kaiju: profile dropdown -> **My Profile** -> **API token**. API access depends on your Kaiju license plan
+3. Click **Test connection** to check the token (no analysis quota is used)
+
+**Usage**
+
+- **Analysis tab:** select messages, right click -> **Send N messages to Kaiju**
+- **Interpretation tab:** select bits in the text view or part of the signal, right click -> **Send selected N bits to Kaiju**. The selections of every open signal are sent together, so captures from several files can be analyzed in one request
+- **Kaiju panel** (Edit -> Kaiju panel): lists the requests, with a result card, the raw JSON response, and the request sent. It can jump between a request and its messages, open the task on the Kaiju website, and poll an existing task id
+
+**Settings:** data format (bits, hex, or pulse durations in µs), decoded or demodulated bits, one request per message or all messages as repeated codewords, optional RF parameters (frequency, symbol rate, modulation), poll interval and timeout.
+
+> Only analyze remotes you own or are authorized to operate.
+
 ### New SDR Hardware Support
 
 | Device | Type | Notes |
@@ -84,6 +104,7 @@ See [CRYPTO_TOOLKIT.md](CRYPTO_TOOLKIT.md) for full details.
 - Sample rate combobox for fixed-rate devices
 - Multi-device support for HydraSDR and Harogic
 - Flipper Zero SubGHz plugin
+- Kaiju rolling code analysis plugin ([details](#kaiju-rolling-code-analysis))
 - CI/CD workflows for multi-arch builds (`.deb` packages)
 - Contributing guide for adding protocols, crypto, and decoders ([CONTRIBUTING_DECODERS.md](CONTRIBUTING_DECODERS.md))
 
