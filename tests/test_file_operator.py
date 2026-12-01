@@ -10,6 +10,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog
 
 from tests.QtTestCase import QtTestCase
+from urh import settings
 from urh.signalprocessing.IQArray import IQArray
 from urh.util import FileOperator
 
@@ -80,3 +81,24 @@ class TestFileOperator(QtTestCase):
 
         d2 = FileOperator.get_open_dialog(directory_mode=True)
         self.assertEqual(d2.fileMode(), QFileDialog.FileMode.Directory)
+
+    def test_recent_path_is_persisted(self):
+        original_value = settings.read(FileOperator.RECENT_PATH_KEY, "", str)
+        original_recent_path = FileOperator.RECENT_PATH
+        try:
+            temp_dir = tempfile.mkdtemp()
+            FileOperator.set_recent_path(temp_dir)
+            self.assertEqual(FileOperator.RECENT_PATH, temp_dir)
+            self.assertEqual(settings.read(FileOperator.RECENT_PATH_KEY, "", str), temp_dir)
+            self.assertEqual(
+                QDir(FileOperator.get_open_dialog().directory().absolutePath()),
+                QDir(temp_dir),
+            )
+
+            # A missing folder is not remembered
+            FileOperator.set_recent_path(os.path.join(temp_dir, "missing"))
+            self.assertEqual(FileOperator.RECENT_PATH, temp_dir)
+            os.rmdir(temp_dir)
+        finally:
+            FileOperator.RECENT_PATH = original_recent_path
+            settings.write(FileOperator.RECENT_PATH_KEY, original_value)

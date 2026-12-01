@@ -8,6 +8,7 @@ import numpy as np
 from PyQt6.QtCore import QDir
 from PyQt6.QtWidgets import QFileDialog
 
+from urh import settings
 from urh.signalprocessing.IQArray import IQArray
 from urh.util.Errors import Errors
 
@@ -15,7 +16,33 @@ archives = {}
 """:type: dict of [str, str]
    :param: archives[extracted_filename] = filename"""
 
-RECENT_PATH = QDir.homePath()
+RECENT_PATH_KEY = "recent_path"
+
+
+def __read_recent_path() -> str:
+    """
+    Read the last folder used by an open or save dialog from the settings.
+
+    :return: the saved folder, or the home folder if it was never saved or no longer exists
+    """
+    path = settings.read(RECENT_PATH_KEY, QDir.homePath(), str)
+    return path if os.path.isdir(path) else QDir.homePath()
+
+
+RECENT_PATH = __read_recent_path()
+
+
+def set_recent_path(path: str):
+    """
+    Remember the folder used by the last open or save dialog, also across restarts.
+
+    :param path: folder to start the next open or save dialog in, ignored if it does not exist
+    :return: None
+    """
+    global RECENT_PATH
+    if path and os.path.isdir(path):
+        RECENT_PATH = path
+        settings.write(RECENT_PATH_KEY, path)
 
 SIGNAL_FILE_EXTENSIONS_BY_TYPE = {
     np.int8: ".complex16s",
@@ -104,7 +131,6 @@ def get_open_dialog(
 def ask_save_file_name(
     initial_name: str, caption="Save signal", selected_name_filter=None
 ):
-    global RECENT_PATH
     if caption == "Save signal":
         name_filter = __get__name_filter_for_signals()
     elif caption == "Save fuzzing profile":
@@ -139,7 +165,7 @@ def ask_save_file_name(
         filename = dialog.selectedFiles()[0]
 
     if filename:
-        RECENT_PATH = os.path.split(filename)[0]
+        set_recent_path(os.path.split(filename)[0])
 
     return filename
 
