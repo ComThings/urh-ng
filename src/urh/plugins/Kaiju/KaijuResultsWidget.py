@@ -158,6 +158,7 @@ class KaijuResultsWidget(QWidget):
         go_to_messages=None,
         send_selection=None,
         result_url=None,
+        clear_selection=None,
         parent=None,
     ):
         """
@@ -171,6 +172,8 @@ class KaijuResultsWidget(QWidget):
                                Without it, the Send selected to Kaiju button is hidden.
         :param result_url: returns the page of a task on the Kaiju website: result_url(task_id) -> str.
                            Without it, the results cannot be opened on the website.
+        :param clear_selection: unselects the messages and samples selected in URH: clear_selection() -> None.
+                                Without it, the Unselect all button is hidden.
         :param parent: parent widget
         """
         super().__init__(parent)
@@ -178,6 +181,7 @@ class KaijuResultsWidget(QWidget):
         self.go_to_messages = go_to_messages
         self.send_selection = send_selection
         self.result_url = result_url
+        self.clear_selection = clear_selection
         # True while the current request is changed by code, so the selection does not jump to the messages
         self.__selecting_by_code = False
         self.jobs = []  # type: list[KaijuJob]
@@ -196,6 +200,19 @@ class KaijuResultsWidget(QWidget):
         self.btn_send_selection.setText(self.tr("Send selected to Kaiju"))
         self.btn_send_selection.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_send_selection.setVisible(send_selection is not None)
+        clear_icon = QIcon.fromTheme("edit-select-none")
+        if clear_icon.isNull():
+            clear_icon = style.standardIcon(QStyle.StandardPixmap.SP_DialogCancelButton)
+        self.btn_clear_selection = self.__tool_button(
+            clear_icon,
+            self.tr(
+                "Unselect all the messages and signal parts selected in the Interpretation tab (in every signal) "
+                "and in the Analysis tab, so the next Send selected to Kaiju only sends what you select next."
+            ),
+        )
+        self.btn_clear_selection.setText(self.tr("Unselect all"))
+        self.btn_clear_selection.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_clear_selection.setVisible(clear_selection is not None)
         self.btn_stop = self.__tool_button(
             style.standardIcon(QStyle.StandardPixmap.SP_MediaStop),
             self.tr("Stop polling the selected request. The task keeps running on the Kaiju server."),
@@ -279,6 +296,7 @@ class KaijuResultsWidget(QWidget):
 
         toolbar_layout = QHBoxLayout()
         toolbar_layout.addWidget(self.btn_send_selection)
+        toolbar_layout.addWidget(self.btn_clear_selection)
         toolbar_layout.addSpacing(10)
         toolbar_layout.addWidget(self.btn_stop)
         toolbar_layout.addWidget(self.btn_poll_task)
@@ -295,6 +313,7 @@ class KaijuResultsWidget(QWidget):
         layout.addWidget(self.splitter, 1)
 
         self.btn_send_selection.clicked.connect(self.on_btn_send_selection_clicked)
+        self.btn_clear_selection.clicked.connect(self.on_btn_clear_selection_clicked)
         self.btn_clear.clicked.connect(self.on_btn_clear_clicked)
         self.btn_stop.clicked.connect(self.on_btn_stop_clicked)
         self.btn_poll_task.clicked.connect(self.on_btn_poll_task_clicked)
@@ -647,6 +666,11 @@ class KaijuResultsWidget(QWidget):
     def on_btn_send_selection_clicked(self):
         if self.send_selection is not None:
             self.send_selection()
+
+    @pyqtSlot()
+    def on_btn_clear_selection_clicked(self):
+        if self.clear_selection is not None:
+            self.clear_selection()
 
     @pyqtSlot(QTreeWidgetItem, QTreeWidgetItem)
     def on_current_request_changed(self, current: QTreeWidgetItem, _previous):

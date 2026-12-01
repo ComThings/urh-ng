@@ -12,9 +12,10 @@ All notable changes to URH-NG are documented here.
   Model, Serial, Counter; the other columns can be shown with a right click
   on the header) and on the right a "Result" card, a "Raw JSON" tree and a
   "Request" tree. The card shows the remote picture, brand and model, a
-  status badge, and Identity, Rolling code and Radio / Crypto groups. Values
-  can be selected and copied. "Go to messages" selects the sent messages in
-  the Analysis tab.
+  status badge, and Identity, Rolling code and Radio / Crypto groups side by
+  side. Values can be selected and copied. The source, the task id and the
+  "Go to messages", "Open in Kaiju" and "Poll another task id..." buttons
+  are next to the picture.
 - The Kaiju icon is used for the dock, the "Send to Kaiju" actions and the
   plugin list in Edit > Options > Plugins.
 
@@ -28,9 +29,15 @@ All notable changes to URH-NG are documented here.
   tab. Select part of the signal, right click and choose "Send selected N
   bits to Kaiju". The bits that start inside the selection are sent. The
   pause is sent when the selection goes past the last bit of a message.
+- Kaiju plugin: the selections of every signal of the Interpretation tab are
+  sent together, in the order of the signals, so messages from several files
+  can be analyzed in one request.
 - Kaiju panel: a "Send selected to Kaiju" button sends what is selected in
   the current tab: the selected text or signal part of the Interpretation tab
   (whole or partial messages) or the selected rows of the Analysis tab.
+- Kaiju panel: an "Unselect all" button clears the selections of every
+  signal of the Interpretation tab and of the Analysis tab, so no stale
+  sample selection is sent by mistake.
 - Kaiju panel: you can open each task's page on the Kaiju website
   (`https://<API host>/result/<task id>`). Use the "Open in Kaiju" button of
   the result card or "Open in Kaiju website" / "Copy Kaiju website link" in
