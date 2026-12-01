@@ -24,6 +24,9 @@ class PluginListModel(QAbstractListModel):
         row = index.row()
         if role == Qt.ItemDataRole.DisplayRole:
             return self.plugins[row].name
+        elif role == Qt.ItemDataRole.DecorationRole:
+            icon = self.plugins[row].icon
+            return None if icon.isNull() else icon
         elif role == Qt.ItemDataRole.CheckStateRole:
             return (
                 Qt.CheckState.Checked

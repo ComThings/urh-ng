@@ -64,6 +64,7 @@ class MainController(QMainWindow):
         self.compare_frame_controller.ui.splitter.setSizes([1, 1000000])
         for plugin in self.plugin_manager.installed_plugins:
             plugin.set_analysis_tab_widget(self.compare_frame_controller.ui.tabWidget)
+            plugin.set_main_window(self)
 
         self.ui.tab_protocol.layout().addWidget(self.compare_frame_controller)
 

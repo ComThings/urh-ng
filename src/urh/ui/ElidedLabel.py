@@ -4,14 +4,15 @@ from PyQt6.QtWidgets import QLabel
 
 
 class ElidedLabel(QLabel):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, elide_mode=Qt.TextElideMode.ElideRight):
         super().__init__(parent)
         self.full_text = ""
+        self.elide_mode = elide_mode
 
     def __set_elided_text(self):
         fm = QFontMetrics(self.font())
         super().setText(
-            fm.elidedText(self.full_text, Qt.TextElideMode.ElideRight, self.width())
+            fm.elidedText(self.full_text, self.elide_mode, self.width())
         )
 
         self.setToolTip(self.full_text)

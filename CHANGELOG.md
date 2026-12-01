@@ -2,6 +2,14 @@
 
 All notable changes to URH-NG are documented here.
 
+## [Unreleased]
+
+### Added
+- Plugin API: `Plugin.set_main_window()` gives plugins the main window, for
+  example to add dock widgets. `Plugin.icon_file` / `Plugin.icon` give a
+  plugin an icon, which the plugin list shows.
+- `ElidedLabel` takes an `elide_mode`.
+
 ## [0.0.3] - Kaiju Edition - 2026-12-01
 
 ### Added
