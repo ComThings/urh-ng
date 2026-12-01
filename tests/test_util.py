@@ -198,3 +198,21 @@ class TestUtil(QtTestCase):
                 logger.info(f"{optional}: not compiled on this platform")
 
         self.assertTrue(True)
+
+    def test_run_command_returns_rc_when_command_not_found(self):
+        result, rc = util.run_command(
+            "urh_no_such_program_xyz", detailed_output=True, return_rc=True
+        )
+        self.assertEqual(rc, -1)
+        self.assertIn("urh_no_such_program_xyz", result)
+
+    def test_run_command_decodes_non_utf8_output(self):
+        # cmd.exe writes in the OEM code page, e.g. "copie" with 0x82 for the e acute
+        script = "import sys; sys.stdout.buffer.write(bytes([0x63, 0x82]))"
+        command = '"{}" -c "{}"'.format(sys.executable, script)
+        result, rc = util.run_command(command, detailed_output=True, return_rc=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("stdout: c�", result)
+
+        result, rc = util.run_command(command, "", use_stdin=True, return_rc=True)
+        self.assertEqual((result, rc), ("c�", 0))

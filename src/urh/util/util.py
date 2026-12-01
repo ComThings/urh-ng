@@ -427,8 +427,9 @@ def run_command(
 ):
     cmd, arg = parse_command(command)
     if shutil.which(cmd) is None:
-        logger.error("Could not find {}".format(cmd))
-        return ""
+        msg = "Could not find {}".format(cmd)
+        logger.error(msg)
+        return (msg, -1) if return_rc else ""
 
     startupinfo = None
     if os.name == "nt":
@@ -453,11 +454,12 @@ def run_command(
                 startupinfo=startupinfo,
             )
             out, err = p.communicate()
+            out, err = decode_output(out), decode_output(err)
             result = "{} exited with {}".format(" ".join(call_list), p.returncode)
-            if out.decode():
-                result += " stdout: {}".format(out.decode())
-            if err.decode():
-                result += " stderr: {}".format(err.decode())
+            if out:
+                result += " stdout: {}".format(out)
+            if err:
+                result += " stderr: {}".format(err)
 
             if return_rc:
                 return result, p.returncode
@@ -474,9 +476,9 @@ def run_command(
             param = param.encode() if param is not None else None
             out, _ = p.communicate(param)
             if return_rc:
-                return out.decode(), p.returncode
+                return decode_output(out), p.returncode
             else:
-                return out.decode()
+                return decode_output(out)
         else:
             if param is not None:
                 call_list.append(param)
@@ -484,16 +486,32 @@ def run_command(
             if return_rc:
                 raise ValueError("Return Code not supported for this configuration")
 
-            return subprocess.check_output(
-                call_list, stderr=subprocess.PIPE, startupinfo=startupinfo
-            ).decode()
+            return decode_output(
+                subprocess.check_output(
+                    call_list, stderr=subprocess.PIPE, startupinfo=startupinfo
+                )
+            )
     except Exception as e:
         msg = "Could not run {} ({})".format(cmd, e)
         logger.error(msg)
-        if detailed_output:
+        if return_rc:
+            return msg, -1
+        elif detailed_output:
             return msg
         else:
             return ""
+
+
+def decode_output(data: bytes) -> str:
+    """
+    Decode the output of an external program. Windows console programs such as
+    cmd.exe write in the OEM code page, not in UTF-8, so undecodable bytes are
+    replaced instead of failing the whole command.
+
+    :param data: raw stdout or stderr of the program
+    :return: the decoded text
+    """
+    return data.decode(errors="replace")
 
 
 def validate_command(command: str):
