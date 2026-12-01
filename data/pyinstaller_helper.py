@@ -1,6 +1,7 @@
 import os
 import shutil
 import sys
+import time
 
 HIDDEN_IMPORTS = [
     "packaging.specifiers",
@@ -17,6 +18,10 @@ DATA = [
     ("src/urh/plugins", "urh/plugins"),
 ]
 EXCLUDE = ["matplotlib"]
+# A freeze can fail on Windows while an antivirus scan or Explorer holds a file of the
+# work folder (FileNotFoundError on base_library.zip): retry it before giving up
+PYINSTALLER_ATTEMPTS = 3
+PYINSTALLER_RETRY_DELAY_SECONDS = 5
 
 
 def run_pyinstaller(cmd_list: list, env: list = None):
@@ -25,14 +30,39 @@ def run_pyinstaller(cmd_list: list, env: list = None):
 
     env = [] if env is None else env
     if env:
-        os.system(" ".join(env) + " " + cmd)
+        return os.system(" ".join(env) + " " + cmd)
     else:
-        os.system(cmd)
+        return os.system(cmd)
+
+
+def run_pyinstaller_or_exit(cmd_list: list, env: list = None):
+    """
+    Run a PyInstaller command, retry it when it fails, and stop the build if it still fails.
+
+    :param cmd_list: the pyinstaller command and its arguments
+    :param env: environment assignments ("NAME=value") put before the command
+    :return: None; exits with status 1 when every attempt failed
+    """
+    for attempt in range(1, PYINSTALLER_ATTEMPTS + 1):
+        status = run_pyinstaller(cmd_list, env=env)
+        if status == 0:
+            return
+        print(
+            "PyInstaller failed with status {} (attempt {}/{})".format(
+                status, attempt, PYINSTALLER_ATTEMPTS
+            ),
+            flush=True,
+        )
+        if attempt < PYINSTALLER_ATTEMPTS:
+            time.sleep(PYINSTALLER_RETRY_DELAY_SECONDS)
+    sys.exit("PyInstaller failed: " + " ".join(cmd_list))
 
 
 if __name__ == "__main__":
-    # UPX corrupts Qt and SDR driver DLLs; never use it even when found on PATH
-    cmd = ["pyinstaller", "--clean", "--noupx"]
+    # UPX corrupts Qt and SDR driver DLLs; never use it even when found on PATH.
+    # --noconfirm: a failed attempt leaves its output folder, which makes a retry
+    # stop with "The output directory ... is not empty"
+    cmd = ["pyinstaller", "--clean", "--noupx", "--noconfirm"]
     if sys.platform == "darwin":
         cmd.append("--onefile")
 
@@ -82,7 +112,7 @@ if __name__ == "__main__":
 
     os.makedirs("./pyinstaller")
     if sys.platform == "darwin":
-        run_pyinstaller(
+        run_pyinstaller_or_exit(
             urh_cmd, env=["DYLD_LIBRARY_PATH=src/urh/dev/native/lib/shared"]
         )
 
@@ -100,7 +130,7 @@ if __name__ == "__main__":
 
     else:
         for cmd in [urh_cmd, cli_cmd, urh_debug_cmd]:
-            run_pyinstaller(cmd)
+            run_pyinstaller_or_exit(cmd)
 
         shutil.copy(
             "./pyinstaller/urh_cli/urh_cli.exe", "./pyinstaller/urh/urh_cli.exe"
