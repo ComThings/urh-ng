@@ -31,8 +31,9 @@ ICON_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "kaiju.png
 
 IMAGE_SIZE = 160
 
-# Width of the card above which the groups are shown on two columns
-TWO_COLUMNS_MIN_WIDTH = 640
+# Width of one column of groups: the groups are side by side, up to MAX_GROUP_COLUMNS, when the card is wide enough
+GROUP_COLUMN_MIN_WIDTH = 240
+MAX_GROUP_COLUMNS = 3
 
 MISSING_VALUE = "-"
 
@@ -390,16 +391,35 @@ class KaijuResultCard(QScrollArea):
         self.label_badge = QLabel()
         self.label_badge.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
 
+        self.label_source = ElidedLabel()
+        self.task_id_field = ValueField(monospace=True)
+        self.btn_go_to_messages = QPushButton(self.tr("Go to messages"))
+        self.btn_go_to_messages.setToolTip(self.tr("Select the sent messages in the Analysis tab"))
+        self.btn_open_in_kaiju = QPushButton(kaiju_icon(), self.tr("Open in Kaiju"))
+        self.btn_poll_task = QPushButton(self.tr("Poll another task id..."))
+
+        # Source, task id and actions next to the picture, so the header uses its whole width
+        info_layout = QFormLayout()
+        info_layout.setContentsMargins(0, 6, 0, 0)
+        info_layout.addRow(self.tr("Source:"), self.label_source)
+        info_layout.addRow(self.tr("Task id:"), self.task_id_field)
+        buttons_layout = QHBoxLayout()
+        buttons_layout.addWidget(self.btn_go_to_messages)
+        buttons_layout.addWidget(self.btn_open_in_kaiju)
+        buttons_layout.addWidget(self.btn_poll_task)
+        buttons_layout.addStretch(1)
+
         title_layout = QVBoxLayout()
         title_layout.addWidget(self.label_title)
         title_layout.addWidget(self.label_subtitle)
         title_layout.addWidget(self.label_badge)
+        title_layout.addLayout(info_layout)
+        title_layout.addLayout(buttons_layout)
         title_layout.addStretch(1)
         header_layout = QHBoxLayout()
         header_layout.addWidget(self.image, 0, Qt.AlignmentFlag.AlignTop)
         header_layout.addSpacing(10)
-        header_layout.addLayout(title_layout)
-        header_layout.addStretch(1)
+        header_layout.addLayout(title_layout, 1)
 
         self.groups = []  # type: list[QGroupBox]
         self.fields = {}  # type: dict[str, ValueField]
@@ -415,31 +435,13 @@ class KaijuResultCard(QScrollArea):
         self.group_tpms.setLayout(QFormLayout())
         self.groups.append(self.group_tpms)
         self.groups_layout = QGridLayout()
+        self.groups_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.__columns = 0
-
-        self.label_source = ElidedLabel()
-        self.btn_go_to_messages = QPushButton(self.tr("Go to messages"))
-        self.btn_go_to_messages.setToolTip(self.tr("Select the sent messages in the Analysis tab"))
-        self.task_id_field = ValueField(monospace=True)
-        self.btn_poll_task = QPushButton(self.tr("Poll another task id..."))
-        self.btn_open_in_kaiju = QPushButton(kaiju_icon(), self.tr("Open in Kaiju"))
-
-        source_layout = QHBoxLayout()
-        source_layout.addWidget(QLabel(self.tr("Source:")))
-        source_layout.addWidget(self.label_source, 1)
-        source_layout.addWidget(self.btn_go_to_messages)
-        task_layout = QHBoxLayout()
-        task_layout.addWidget(QLabel(self.tr("Task id:")))
-        task_layout.addWidget(self.task_id_field, 1)
-        task_layout.addWidget(self.btn_open_in_kaiju)
-        task_layout.addWidget(self.btn_poll_task)
 
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.addLayout(header_layout)
         layout.addLayout(self.groups_layout)
-        layout.addLayout(source_layout)
-        layout.addLayout(task_layout)
         layout.addStretch(1)
         self.setWidget(content)
         self.__arrange_groups()
@@ -455,11 +457,11 @@ class KaijuResultCard(QScrollArea):
 
     def __arrange_groups(self):
         """
-        Place the visible groups on two columns when the card is wide enough, else on one column.
+        Place the groups side by side, as many as the width of the card allows.
 
         :return: None
         """
-        columns = 2 if self.viewport().width() >= TWO_COLUMNS_MIN_WIDTH else 1
+        columns = max(1, min(MAX_GROUP_COLUMNS, self.viewport().width() // GROUP_COLUMN_MIN_WIDTH))
         if columns == self.__columns:
             return
         self.__columns = columns

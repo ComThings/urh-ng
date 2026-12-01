@@ -277,6 +277,7 @@ class KaijuPlugin(ProtocolPlugin):
             go_to_messages=self.go_to_messages,
             send_selection=self.send_selection,
             result_url=self.result_url,
+            clear_selection=self.clear_selection,
         )
         self.dock = QDockWidget("Kaiju", self.main_window)
         self.dock.setObjectName("dockKaiju")
@@ -457,46 +458,105 @@ class KaijuPlugin(ProtocolPlugin):
 
     def get_interpretation_action(self, parent, protocol, messages: list, view: int):
         """
-        Return the actions sending the data selected in the Interpretation tab to Kaiju.
+        Return the actions sending the data selected in the Interpretation tab to Kaiju, in every signal.
         When only a part of the messages is selected, a first action sends the selected bits only.
 
         :param parent: text view showing the demodulated data, or signal view
         :param protocol: protocol of the signal
         :type protocol: ProtocolAnalyzer
-        :param messages: messages covered by the selection
+        :param messages: messages covered by the selection of parent
         :type messages: list of Message
-        :param view: not used, the text view knows its view
+        :param view: not used, the views know their view
         :return: the action sending the whole messages, preceded by the one sending the selected bits
         :rtype: QAction | list of QAction
         """
-        whole_action = self.__create_action(parent, messages, [protocol] * len(messages))
-        ranges = self.__partial_ranges(parent)
-        if not ranges:
+        selection = self.interpretation_selection(parent)
+        if not selection:
+            return self.__create_action(parent, messages, [protocol] * len(messages))
+
+        all_messages, all_protocols = [], []
+        for selected_protocol, ranges in selection:
+            all_messages.extend(selected_protocol.messages[i] for i, _, _, _ in ranges)
+            all_protocols.extend([selected_protocol] * len(ranges))
+        whole_action = self.__create_action(parent, all_messages, all_protocols)
+        if all(
+            start == 0 and end == len(p.messages[i].plain_bits)
+            for p, ranges in selection
+            for i, start, end, _ in ranges
+        ):
             return whole_action
 
-        num_bits = sum(end - start for _, start, end, _ in ranges)
+        num_bits = sum(end - start for _, ranges in selection for _, start, end, _ in ranges)
         text = "Send selected {} bit{} to Kaiju".format(num_bits, "s" if num_bits > 1 else "")
         action = QAction(self.icon, text, parent)
         action.setToolTip("Analyze only the selected part of the messages with Kaiju")
-        action.triggered.connect(lambda: self.send_bit_ranges(parent, protocol, ranges))
+        action.triggered.connect(lambda: self.send_parts(parent, selection))
         return [action, whole_action]
 
-    @staticmethod
-    def __partial_ranges(text_view) -> list:
+    def interpretation_selection(self, clicked_view=None) -> list:
         """
-        Return the bits selected in a view of the Interpretation tab if they are not whole messages.
+        Return the bits selected in every signal of the Interpretation tab. In each signal, the selection of the
+        clicked view is used, else the selection of the signal view, else the one of the text view.
 
-        :param text_view: text view showing the demodulated data, or signal view
-        :return: the selected bit ranges (see TextEditProtocolView.selected_bit_ranges),
-                 empty when nothing or only whole messages are selected
+        :param clicked_view: view of the Interpretation tab the context menu was opened in, None if any
+        :return: (protocol, bit ranges) for each signal with a selection, in the order of the signals.
+                 Bit ranges are (message index, first bit, end bit excluded, keep pause).
+        :rtype: list of tuple[ProtocolAnalyzer, list]
         """
-        if not hasattr(text_view, "selected_bit_ranges"):
-            return []
-        ranges = text_view.selected_bit_ranges()
-        messages = text_view.messages
-        if all(start == 0 and end == len(messages[i].plain_bits) for i, start, end, _ in ranges):
-            return []
-        return ranges
+        controller = getattr(self.main_window, "signal_tab_controller", None)
+        frames = controller.signal_frames if controller is not None else []
+        result = []
+        for frame in frames:
+            views = [frame.ui.txtEdProto, frame.ui.gvSignal]
+            if clicked_view in views:
+                ranges = clicked_view.selected_bit_ranges()
+            else:
+                ranges = frame.ui.gvSignal.selected_bit_ranges() or frame.ui.txtEdProto.selected_bit_ranges()
+            if ranges:
+                result.append((frame.proto_analyzer, ranges))
+
+        # A view outside of the signal frames, e.g. without main window
+        if clicked_view is not None and not frames and hasattr(clicked_view, "selected_bit_ranges"):
+            ranges = clicked_view.selected_bit_ranges()
+            if ranges and getattr(clicked_view, "protocol", None) is not None:
+                result.append((clicked_view.protocol, ranges))
+        return result
+
+    def clear_selection(self):
+        """
+        Unselect the messages and the signal parts selected in every signal of the Interpretation tab,
+        and the rows selected in the Analysis tab.
+
+        :return: None
+        """
+        controller = getattr(self.main_window, "signal_tab_controller", None)
+        for frame in controller.signal_frames if controller is not None else []:
+            cursor = frame.ui.txtEdProto.textCursor()
+            cursor.clearSelection()
+            frame.ui.txtEdProto.setTextCursor(cursor)
+            frame.ui.gvSignal.clear_horizontal_selection()
+        table = self.__analysis_table()
+        if table is not None:
+            table.clearSelection()
+
+    def send_parts(self, parent, selection: list):
+        """
+        Send parts of the messages of one or more signals to Kaiju.
+
+        :param parent: view the request comes from, used for message boxes
+        :param selection: (protocol, bit ranges) for each signal, see interpretation_selection()
+        :return: the started jobs
+        :rtype: list of KaijuJob
+        """
+        originals, parts, protocols, bit_ranges = [], [], [], []
+        for protocol, ranges in selection:
+            for i, start, end, pause in ranges:
+                message = protocol.messages[i]
+                originals.append(message)
+                parts.append(KaijuPayload.slice_message(message, start, end, pause))
+                protocols.append(protocol)
+                bit_ranges.append((start, end))
+        return self.send(parent, parts, protocols, originals, bit_ranges)
 
     def send_bit_ranges(self, parent, protocol, ranges: list):
         """
@@ -509,13 +569,7 @@ class KaijuPlugin(ProtocolPlugin):
         :return: the started jobs
         :rtype: list of KaijuJob
         """
-        originals = [protocol.messages[i] for i, _, _, _ in ranges]
-        parts = [
-            KaijuPayload.slice_message(msg, start, end, pause)
-            for msg, (_, start, end, pause) in zip(originals, ranges)
-        ]
-        bit_ranges = [(start, end) for _, start, end, _ in ranges]
-        return self.send(parent, parts, [protocol] * len(parts), originals, bit_ranges)
+        return self.send_parts(parent, [(protocol, ranges)])
 
     def send_selection(self):
         """
@@ -529,19 +583,9 @@ class KaijuPlugin(ProtocolPlugin):
         current = ui.tabWidget.currentWidget() if ui is not None else None
 
         if current is getattr(ui, "tab_interpretation", None):
-            frames = self.main_window.signal_tab_controller.signal_frames
-            selected = [f for f in frames if f.ui.txtEdProto.selected_bit_ranges()]
-            focused = [f for f in selected if f.ui.txtEdProto.hasFocus()]
-            if selected:
-                text_view = (focused or selected)[0].ui.txtEdProto
-                protocol = text_view.protocol or (focused or selected)[0].proto_analyzer
-                ranges = text_view.selected_bit_ranges()
-                return self.send_bit_ranges(text_view, protocol, ranges)
-            # No text selected: a part of the signal selected in the signal view
-            for frame in frames:
-                ranges = frame.ui.gvSignal.selected_bit_ranges()
-                if ranges:
-                    return self.send_bit_ranges(frame.ui.gvSignal, frame.proto_analyzer, ranges)
+            selection = self.interpretation_selection()
+            if selection:
+                return self.send_parts(self.main_window.signal_tab_controller, selection)
         elif current is getattr(ui, "tab_protocol", None):
             controller = self.main_window.compare_frame_controller
             table = controller.ui.tblViewProtocol

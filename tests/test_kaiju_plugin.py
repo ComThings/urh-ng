@@ -803,3 +803,81 @@ class TestKaijuPluginGUI(QtTestCase):
         self.plugin.results_widget.btn_send_selection.click()
         self.wait_for_jobs(self.plugin.results_widget.jobs)
         self.assertEqual(self.server.requests[-1]["rawBitStream"], message.plain_bits_str[:8])
+
+    def add_second_signal(self):
+        self.add_signal_to_form("ask.complex")
+        frame = self.form.signal_tab_controller.signal_frames[1]
+        self.assertTrue(frame.proto_analyzer.messages)
+        return frame
+
+    def test_send_selections_of_several_signals(self):
+        second = self.add_second_signal()
+        first_messages, second_messages = self.sframe.proto_analyzer.messages, second.proto_analyzer.messages
+        # Part of a message in the text of the first signal, part of the signal of the second one
+        self.select_text(self.sframe.ui.txtEdProto, 1, 2, 1, 14)
+        positions = second_messages[0].bit_sample_pos
+        second.ui.gvSignal.set_horizontal_selection(positions[0], positions[6] - positions[0])
+
+        selection = self.plugin.interpretation_selection(self.sframe.ui.txtEdProto)
+        self.assertEqual([p for p, _ in selection], [self.sframe.proto_analyzer, second.proto_analyzer])
+
+        actions = self.plugin.get_interpretation_action(
+            self.sframe.ui.txtEdProto, self.sframe.proto_analyzer, [first_messages[1]], 0
+        )
+        self.assertEqual([a.text() for a in actions], ["Send selected 18 bits to Kaiju", "Send 2 messages to Kaiju"])
+        actions[0].trigger()
+        widget = self.plugin.results_widget
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(
+            self.server.requests[-1]["rawBitStream"],
+            first_messages[1].plain_bits_str[2:14] + "\n" + second_messages[0].plain_bits_str[:6],
+        )
+        source = widget.tree_requests.topLevelItem(0).text(COLUMN_SOURCE)
+        self.assertIn("#2 bits 2-13", source)
+        self.assertIn("#1 bits 0-5", source)
+
+        # Whole messages of both signals
+        self.select_text(self.sframe.ui.txtEdProto, 0, 0, 0, len(first_messages[0].plain_bits_str))
+        second.ui.gvSignal.clear_horizontal_selection()
+        self.select_text(second.ui.txtEdProto, 0, 0, 0, len(second_messages[0].plain_bits_str))
+        action = self.plugin.get_interpretation_action(
+            second.ui.txtEdProto, second.proto_analyzer, [second_messages[0]], 0
+        )
+        self.assertEqual(action.text(), "Send 2 messages to Kaiju")
+        action.trigger()
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(
+            self.server.requests[-1]["rawBitStream"],
+            first_messages[0].plain_bits_str + "\n" + second_messages[0].plain_bits_str,
+        )
+
+        # The panel button sends the selections of both signals too
+        self.form.ui.tabWidget.setCurrentWidget(self.form.ui.tab_interpretation)
+        widget.btn_send_selection.click()
+        self.wait_for_jobs(widget.jobs)
+        self.assertEqual(
+            self.server.requests[-1]["rawBitStream"],
+            first_messages[0].plain_bits_str + "\n" + second_messages[0].plain_bits_str,
+        )
+
+    def test_unselect_all(self):
+        second = self.add_second_signal()
+        self.select_text(self.sframe.ui.txtEdProto, 0, 0, 0, 10)
+        positions = second.proto_analyzer.messages[0].bit_sample_pos
+        second.ui.gvSignal.set_horizontal_selection(positions[0], positions[6] - positions[0])
+        self.cframe.ui.tblViewProtocol.selectRow(1)
+        widget = self.plugin.results_widget
+        self.assertTrue(widget.btn_clear_selection.isVisibleTo(widget))
+        self.assertTrue(self.plugin.interpretation_selection())
+
+        widget.btn_clear_selection.click()
+        self.assertEqual(self.plugin.interpretation_selection(), [])
+        for frame in self.form.signal_tab_controller.signal_frames:
+            self.assertEqual(frame.ui.txtEdProto.selected_bit_ranges(), [])
+            self.assertEqual(frame.ui.gvSignal.selected_bit_ranges(), [])
+        self.assertEqual(self.cframe.ui.tblViewProtocol.selected_rows, [])
+
+        with mock.patch.object(QMessageBox, "information") as information:
+            self.form.ui.tabWidget.setCurrentWidget(self.form.ui.tab_interpretation)
+            self.assertEqual(self.plugin.send_selection(), [])
+        information.assert_called_once()
