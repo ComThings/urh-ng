@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>460</width>
-    <height>420</height>
+    <height>480</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -269,6 +269,45 @@ Checked: each selected message is analyzed on its own.</string>
          <number>120</number>
         </property>
        </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="groupBoxImages">
+     <property name="title">
+      <string>Remote images</string>
+     </property>
+     <layout class="QHBoxLayout" name="horizontalLayoutImages">
+      <item>
+       <widget class="QPushButton" name="btnClearImageCache">
+        <property name="toolTip">
+         <string>Delete the pictures of the remotes downloaded from Kaiju and kept on disk.</string>
+        </property>
+        <property name="text">
+         <string>Clear image cache</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="labelImageCache">
+        <property name="text">
+         <string/>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="horizontalSpacerImages">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>40</width>
+          <height>20</height>
+         </size>
+        </property>
+       </spacer>
       </item>
      </layout>
     </widget>
