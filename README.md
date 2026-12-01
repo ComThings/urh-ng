@@ -191,7 +191,7 @@ Common build variants (`cmd`; the same options work with the `.ps1` scripts):
 scripts. The `.cmd` and `.bat` files exit with a non-zero code when the build fails.
 
 Outputs:
-- `dist\Universal.Radio.Hacker-<version>-x64.exe`: installer
+- `dist\URH-NG-<version>-x64.exe`: installer
 - `dist\URH-NG-<version>-x64-portable.zip`: portable version, unzip and run `urh.exe`
 - `pyinstaller\urh\`: the unpacked application (`urh.exe`, `urh_debug.exe` with a console, `urh_cli.exe`)
 
@@ -199,7 +199,7 @@ Harogic and Signal Hound need their vendor Windows SDKs. Pass them with `-Harogi
 See [BUILD_WINDOWS.md](data/windows/BUILD_WINDOWS.md) for all options.
 
 #### Running
-- Installer: start **Universal Radio Hacker** from the Start menu.
+- Installer: start **URH-NG** from the Start menu.
 - Portable: run `urh.exe`. To see the logs, run `urh_debug.exe` instead.
 - From the build tree, without packaging (`cmd`):
   ```bat

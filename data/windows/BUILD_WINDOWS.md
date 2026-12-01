@@ -50,7 +50,7 @@ Outputs:
 
 - `pyinstaller\urh\`: portable application folder (`urh.exe`, `urh_debug.exe`, `urh_cli.exe`)
 - `dist\URH-NG-<version>-x64-portable.zip`
-- `dist\Universal.Radio.Hacker-<version>-x64.exe`: installer
+- `dist\URH-NG-<version>-x64.exe`: installer
 
 ## SDR backends
 

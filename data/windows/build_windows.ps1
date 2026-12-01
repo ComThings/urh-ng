@@ -14,7 +14,7 @@
     Outputs:
       pyinstaller\urh\                          portable application folder
       dist\URH-NG-<version>-x64-portable.zip    portable archive
-      dist\Universal.Radio.Hacker-<version>-x64.exe  installer
+      dist\URH-NG-<version>-x64.exe             installer
 
 .PARAMETER PythonVersion
     Python version passed to the py launcher (default 3.13).
