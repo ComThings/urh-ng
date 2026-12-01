@@ -382,7 +382,6 @@ class Simulator(QObject):
                 and retry < max_retries
             ):
                 received_msg = self.receive_message(sniffer)
-                self.log_message("  Received {} data bits".format(len(received_msg)))
 
                 if not self.is_simulating:
                     return
@@ -399,6 +398,7 @@ class Simulator(QObject):
                         self.do_restart = True
                         return
 
+                self.log_message("  Received {} data bits".format(len(received_msg)))
                 received_msg.decoder = new_message.decoder
                 received_msg.message_type = new_message.message_type
 
