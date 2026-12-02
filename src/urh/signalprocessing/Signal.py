@@ -535,8 +535,14 @@ class Signal(QObject):
         )
 
     def auto_detect(
-        self, emit_update=True, detect_modulation=True, detect_noise=False
+        self,
+        emit_update=True,
+        detect_modulation=True,
+        detect_noise=False,
+        *,
+        apply_parameters=None,
     ) -> bool:
+        """Estimate RF parameters and apply them locally or through an edit handler."""
         kwargs = {
             "noise": None if detect_noise else self.noise_threshold,
             "modulation": None
@@ -549,6 +555,23 @@ class Signal(QObject):
         estimated_params = AutoInterpretation.estimate(self.iq_array, **kwargs)
         if estimated_params is None:
             return False
+
+        if apply_parameters is not None:
+            parameters = {}
+            if detect_noise:
+                # Normalize noise so the estimate can be shared across IQ formats.
+                parameters["noise_threshold_relative"] = float(
+                    estimated_params["noise"] / self.max_magnitude
+                )
+            if detect_modulation:
+                parameters["modulation_type"] = estimated_params["modulation_type"]
+            apply_parameters(
+                **parameters,
+                center=float(estimated_params["center"]),
+                tolerance=int(estimated_params["tolerance"]),
+                samples_per_symbol=int(estimated_params["bit_length"]),
+            )
+            return True
 
         orig_block = self.block_protocol_update
         self.block_protocol_update = True

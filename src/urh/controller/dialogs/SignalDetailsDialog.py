@@ -2,7 +2,7 @@ import locale
 import os
 import time
 
-from PyQt6.QtCore import Qt, pyqtSlot
+from PyQt6.QtCore import QSignalBlocker, Qt, pyqtSlot
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QDialog
 
@@ -12,9 +12,10 @@ from urh.util.Formatter import Formatter
 
 
 class SignalDetailsDialog(QDialog):
-    def __init__(self, signal, parent=None):
+    def __init__(self, signal, parent=None, set_sample_rate=None):
         super().__init__(parent)
         self.signal = signal
+        self.set_sample_rate = set_sample_rate
         self.ui = Ui_SignalDetails()
         self.ui.setupUi(self)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -44,6 +45,7 @@ class SignalDetailsDialog(QDialog):
         self.ui.dsb_sample_rate.valueChanged.connect(
             self.on_dsb_sample_rate_value_changed
         )
+        self.signal.sample_rate_changed.connect(self.on_signal_sample_rate_changed)
         self.restoreGeometry(
             settings.read("{}/geometry".format(self.__class__.__name__), type=bytes)
         )
@@ -56,7 +58,16 @@ class SignalDetailsDialog(QDialog):
 
     @pyqtSlot(float)
     def on_dsb_sample_rate_value_changed(self, value: float):
-        self.signal.sample_rate = value
+        if self.set_sample_rate is None:
+            self.signal.sample_rate = value
+        else:
+            self.set_sample_rate(value)
+
+    @pyqtSlot(float)
+    def on_signal_sample_rate_changed(self, value):
+        # Reflect linked edits and undo without treating them as new input.
+        with QSignalBlocker(self.ui.dsb_sample_rate):
+            self.ui.dsb_sample_rate.setValue(value)
         self.set_duration()
 
     def set_duration(self):

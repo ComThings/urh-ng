@@ -1,5 +1,5 @@
 from PyQt6.QtCore import QPoint, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtWidgets import QWidget, QSizePolicy, QCheckBox, QMessageBox
+from PyQt6.QtWidgets import QWidget, QSizePolicy, QCheckBox, QHBoxLayout, QMessageBox
 from PyQt6.QtGui import QUndoStack
 
 from urh import settings
@@ -46,7 +46,16 @@ class SignalTabController(QWidget):
         self.link_signal_views.setToolTip(
             self.tr("Show the same time range in all open signals.")
         )
-        self.ui.verticalLayout.insertWidget(0, self.link_signal_views)
+        self.link_rf_parameters = QCheckBox(self.tr("Link RF parameters"), self)
+        self.link_rf_parameters.setToolTip(
+            self.tr("Apply each edited RF parameter to all open signals.")
+        )
+        # Keep the independent navigation and RF linking options on one row.
+        link_controls = QHBoxLayout()
+        link_controls.addWidget(self.link_signal_views)
+        link_controls.addWidget(self.link_rf_parameters)
+        link_controls.addStretch()
+        self.ui.verticalLayout.insertLayout(0, link_controls)
         # A zoom can emit several scrollbar changes before settling on its anchor.
         self.view_sync_timer = QTimer(self)
         self.view_sync_timer.setSingleShot(True)
@@ -145,12 +154,22 @@ class SignalTabController(QWidget):
         signal_frame.files_dropped.connect(self.on_files_dropped)
         signal_frame.closed.connect(self.close_frame)
         if signal_frame.signal is not None:
+            signal_frame.linked_rf_frames = self.linked_rf_frames
             for view in (signal_frame.ui.gvSignal, signal_frame.ui.gvSpectrogram):
                 def queue_sync(_, frame=signal_frame, source=view):
                     self.queue_signal_view_sync(frame, source)
 
                 view.zoomed.connect(queue_sync)
                 view.horizontalScrollBar().valueChanged.connect(queue_sync)
+
+    def linked_rf_frames(self, source):
+        """Return the other open signal frames when RF parameter linking is enabled."""
+        if self.link_rf_parameters.isChecked():
+            return [
+                frame for frame in self.signal_frames
+                if frame is not source and frame.signal is not None
+            ]
+        return []
 
     @staticmethod
     def active_signal_view(frame):

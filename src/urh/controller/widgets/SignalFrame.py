@@ -72,6 +72,7 @@ class SignalFrame(QFrame):
         super().__init__(parent)
 
         self.undo_stack = undo_stack
+        self.linked_rf_frames = lambda source: ()
 
         self.ui = Ui_SignalFrame()
         self.ui.setupUi(self)
@@ -252,7 +253,7 @@ class SignalFrame(QFrame):
             self.signal.center_changed.connect(self.on_signal_center_changed)
             self.signal.noise_threshold_changed.connect(self.on_noise_threshold_changed)
             self.signal.modulation_type_changed.connect(
-                self.ui.cbModulationType.setCurrentText
+                self.on_signal_modulation_type_changed
             )
             self.signal.tolerance_changed.connect(self.ui.spinBoxTolerance.setValue)
             self.signal.protocol_needs_update.connect(self.refresh_protocol)
@@ -260,7 +261,7 @@ class SignalFrame(QFrame):
                 self.on_signal_data_edited
             )  # Crop/Delete Mute etc.
             self.signal.bits_per_symbol_changed.connect(
-                self.ui.spinBoxBitsPerSymbol.setValue
+                self.on_signal_bits_per_symbol_changed
             )
             self.signal.center_spacing_changed.connect(
                 self.on_signal_center_spacing_changed
@@ -991,7 +992,7 @@ class SignalFrame(QFrame):
             detect_noise = self.detect_noise_action.isChecked()
         except AttributeError:
             detect_noise = False
-        success = self.signal.auto_detect(
+        success = self.detect_rf_parameters(
             detect_modulation=detect_modulation, detect_noise=detect_noise
         )
 
@@ -1299,13 +1300,7 @@ class SignalFrame(QFrame):
             and self.signal.noise_threshold_relative
             != self.ui.spinBoxNoiseTreshold.value()
         ):
-            noise_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="noise_threshold_relative",
-                parameter_value=self.ui.spinBoxNoiseTreshold.value(),
-            )
-            self.undo_stack.push(noise_action)
+            self.change_rf_parameters(noise_threshold_relative=self.ui.spinBoxNoiseTreshold.value())
 
     def contextMenuEvent(self, event: QContextMenuEvent):
         if self.signal is None:
@@ -1324,8 +1319,42 @@ class SignalFrame(QFrame):
             self.unsetCursor()
         elif action == auto_detect_action:
             self.setCursor(Qt.CursorShape.WaitCursor)
-            self.signal.auto_detect(detect_modulation=False, detect_noise=False)
+            self.detect_rf_parameters(detect_modulation=False, detect_noise=False)
             self.unsetCursor()
+
+    def detect_rf_parameters(self, **options):
+        """Auto-detect on this signal and share the estimates when linking is enabled."""
+        if self.linked_rf_frames(self):
+            return self.signal.auto_detect(
+                **options, apply_parameters=self.change_rf_parameters
+            )
+        return self.signal.auto_detect(**options)
+
+    def change_rf_parameters(self, **parameters):
+        """Apply an edit to the source and its linked peers as one undo step."""
+        # Each command keeps its signal's original value and protocol messages.
+        actions = [
+            ChangeSignalParameter(frame.signal, frame.proto_analyzer, name, value)
+            for frame in (self, *self.linked_rf_frames(self))
+            for name, value in parameters.items()
+            if getattr(frame.signal, name) != value
+        ]
+        if len(actions) == 1:
+            self.undo_stack.push(actions[0])
+        elif actions:
+            self.undo_stack.beginMacro(self.tr("Change RF parameters"))
+            try:
+                for action in actions:
+                    self.undo_stack.push(action)
+            finally:
+                self.undo_stack.endMacro()
+
+    def change_sample_rate(self, value):
+        """Apply a sample rate edit from Signal Details."""
+        if self.linked_rf_frames(self):
+            self.change_rf_parameters(sample_rate=value)
+        else:
+            self.signal.sample_rate = value
 
     def show_modulation_type(self):
         self.ui.cbModulationType.blockSignals(True)
@@ -1354,29 +1383,27 @@ class SignalFrame(QFrame):
 
     @pyqtSlot()
     def on_info_btn_clicked(self):
-        sdc = SignalDetailsDialog(self.signal, self)
+        sdc = SignalDetailsDialog(
+            self.signal, self, set_sample_rate=self.change_sample_rate
+        )
         sdc.show()
 
     @pyqtSlot(str)
     def on_combobox_modulation_type_text_changed(self, txt: str):
         if txt != self.signal.modulation_type:
-            modulation_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="modulation_type",
-                parameter_value=txt,
-            )
-
-            self.undo_stack.push(modulation_action)
-
-            self.scene_manager.mod_type = txt
-            if self.ui.cbSignalView.currentIndex() == 1:
-                self.scene_manager.init_scene()
-                self.on_slider_y_scale_value_changed()
+            self.change_rf_parameters(modulation_type=txt)
 
         self.ui.btnAdvancedModulationSettings.setVisible(
             self.ui.cbModulationType.currentText() in ("ASK", "PSK")
         )
+
+    @pyqtSlot(str)
+    def on_signal_modulation_type_changed(self, modulation_type):
+        self.ui.cbModulationType.setCurrentText(modulation_type)
+        self.scene_manager.mod_type = modulation_type
+        if self.ui.cbSignalView.currentIndex() == 1:
+            self.scene_manager.init_scene()
+            self.on_slider_y_scale_value_changed()
 
     @pyqtSlot()
     def on_signal_data_changed_before_save(self):
@@ -1420,57 +1447,39 @@ class SignalFrame(QFrame):
     def on_spinbox_tolerance_editing_finished(self):
         if self.signal.tolerance != self.ui.spinBoxTolerance.value():
             self.ui.spinBoxTolerance.blockSignals(True)
-            tolerance_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="tolerance",
-                parameter_value=self.ui.spinBoxTolerance.value(),
-            )
-            self.undo_stack.push(tolerance_action)
+            self.change_rf_parameters(tolerance=self.ui.spinBoxTolerance.value())
             self.ui.spinBoxTolerance.blockSignals(False)
 
     @pyqtSlot()
     def on_spinbox_samples_per_symbol_editing_finished(self):
         if self.signal.samples_per_symbol != self.ui.spinBoxSamplesPerSymbol.value():
             self.ui.spinBoxSamplesPerSymbol.blockSignals(True)
-            action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="samples_per_symbol",
-                parameter_value=self.ui.spinBoxSamplesPerSymbol.value(),
+            self.change_rf_parameters(
+                samples_per_symbol=self.ui.spinBoxSamplesPerSymbol.value()
             )
-            self.undo_stack.push(action)
             self.ui.spinBoxSamplesPerSymbol.blockSignals(False)
 
     @pyqtSlot()
     def on_spinbox_bits_per_symbol_editing_finished(self):
         if self.signal.bits_per_symbol != self.ui.spinBoxBitsPerSymbol.value():
             self.ui.spinBoxBitsPerSymbol.blockSignals(True)
-            bits_per_symbol_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="bits_per_symbol",
-                parameter_value=self.ui.spinBoxBitsPerSymbol.value(),
+            self.change_rf_parameters(
+                bits_per_symbol=self.ui.spinBoxBitsPerSymbol.value()
             )
-            self.undo_stack.push(bits_per_symbol_action)
             self.ui.spinBoxBitsPerSymbol.blockSignals(False)
 
-            if self.ui.gvSignal.scene_type == 1:
-                self.ui.gvSignal.scene().draw_sep_area(-self.signal.center_thresholds)
-
-            self.set_center_spacing_visibility()
+    @pyqtSlot(int)
+    def on_signal_bits_per_symbol_changed(self, bits_per_symbol):
+        self.ui.spinBoxBitsPerSymbol.setValue(bits_per_symbol)
+        if self.ui.gvSignal.scene_type == 1:
+            self.ui.gvSignal.scene().draw_sep_area(-self.signal.center_thresholds)
+        self.set_center_spacing_visibility()
 
     @pyqtSlot()
     def on_spinbox_center_editing_finished(self):
         if self.signal.center != self.ui.spinBoxCenterOffset.value():
             self.ui.spinBoxCenterOffset.blockSignals(True)
-            center_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="center",
-                parameter_value=self.ui.spinBoxCenterOffset.value(),
-            )
-            self.undo_stack.push(center_action)
+            self.change_rf_parameters(center=self.ui.spinBoxCenterOffset.value())
             self.ui.spinBoxCenterOffset.blockSignals(False)
 
     @pyqtSlot()
@@ -1485,13 +1494,9 @@ class SignalFrame(QFrame):
     def on_spinbox_spacing_editing_finished(self):
         if self.signal.center_spacing != self.ui.spinBoxCenterSpacing.value():
             self.ui.spinBoxCenterSpacing.blockSignals(True)
-            center_spacing_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="center_spacing",
-                parameter_value=self.ui.spinBoxCenterSpacing.value(),
+            self.change_rf_parameters(
+                center_spacing=self.ui.spinBoxCenterSpacing.value()
             )
-            self.undo_stack.push(center_spacing_action)
             self.ui.spinBoxCenterSpacing.blockSignals(False)
 
             if self.ui.gvSignal.scene_type == 1:
@@ -1604,24 +1609,12 @@ class SignalFrame(QFrame):
     @pyqtSlot(int)
     def on_pause_threshold_edited(self, pause_threshold: int):
         if self.signal.pause_threshold != pause_threshold:
-            pause_threshold_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="pause_threshold",
-                parameter_value=pause_threshold,
-            )
-            self.undo_stack.push(pause_threshold_action)
+            self.change_rf_parameters(pause_threshold=pause_threshold)
 
     @pyqtSlot(int)
     def on_message_length_divisor_edited(self, message_length_divisor: int):
         if self.signal.message_length_divisor != message_length_divisor:
-            message_length_divisor_action = ChangeSignalParameter(
-                signal=self.signal,
-                protocol=self.proto_analyzer,
-                parameter_name="message_length_divisor",
-                parameter_value=message_length_divisor,
-            )
-            self.undo_stack.push(message_length_divisor_action)
+            self.change_rf_parameters(message_length_divisor=message_length_divisor)
 
     def get_advanced_modulation_settings_dialog(self):
         dialog = AdvancedModulationOptionsDialog(
@@ -1642,7 +1635,10 @@ class SignalFrame(QFrame):
     def on_costas_dialog_accepted(self):
         sender = self.sender()
         assert isinstance(sender, CostaOptionsDialog)
-        self.signal.costas_loop_bandwidth = sender.costas_loop_bandwidth
+        if self.linked_rf_frames(self):
+            self.change_rf_parameters(costas_loop_bandwidth=sender.costas_loop_bandwidth)
+        else:
+            self.signal.costas_loop_bandwidth = sender.costas_loop_bandwidth
 
     @pyqtSlot()
     def on_btn_advanced_modulation_settings_clicked(self):
