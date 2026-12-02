@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QGridLayout,
+    QGroupBox,
     QWidget,
     QLabel,
     QProgressBar,
@@ -108,8 +109,8 @@ class SpectrumDialogController(DualSDRDialog):
         self.setWindowIcon(QIcon(":/icons/icons/spectrum.svg"))
         self.ui.btnStart.setToolTip(self.tr("Start"))
         self.ui.btnStop.setToolTip(self.tr("Stop"))
-
         self.add_close_button(self.ui.horizontalLayout)
+
         self.scene_manager = FFTSceneManager(
             parent=self, graphic_view=self.graphics_view
         )
@@ -138,6 +139,7 @@ class SpectrumDialogController(DualSDRDialog):
         self._mod_counter = 0
         self.__setup_extras()
         self.init_dual_sdr(project_manager, Mode.spectrum)
+        self.init_spectrum_settings_layout()
         self.first_spectrum_label = QLabel(self.tr("SDR 1"))
         self.second_spectrum_label = QLabel(self.tr("SDR 2"))
         self.second_spectrum_view = LiveGraphicView(parent=self.ui.page_spectrum)
@@ -164,6 +166,13 @@ class SpectrumDialogController(DualSDRDialog):
 
         self.create_connects()
         self.device_settings_widget.update_for_new_device(overwrite_settings=False)
+
+    def init_spectrum_settings_layout(self):
+        """Keep SDR 1 in a bordered panel below the dual-capture checkbox."""
+        self.first_group = QGroupBox(self.tr("SDR 1"), self.ui.scrollAreaWidgetContents_2)
+        settings_layout = QVBoxLayout(self.first_group)
+        settings_layout.addWidget(self.device_settings_widget)
+        self.ui.scrollAreaWidgetContents_2.layout().insertWidget(1, self.first_group)
 
     # ── Extra views ──────────────────────────────────────────
 
