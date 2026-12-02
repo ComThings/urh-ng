@@ -35,6 +35,9 @@ class DualSDRDialog(SendRecvDialog):
         self.device_settings_widget.device_list_fetched.connect(
             self.populate_other_radio_list
         )
+        self.device_settings_widget.device_list_refresh_changed.connect(
+            self.update_dual_refresh_indicators
+        )
 
     @property
     def second_device(self):
@@ -52,6 +55,7 @@ class DualSDRDialog(SendRecvDialog):
         """Show or hide SDR 2's settings and initialize its selector on first use."""
         self.second_group.setVisible(checked)
         if not checked:
+            self.update_dual_refresh_indicators()
             return
         if self.second_settings is None:
             widget = DeviceSettingsWidget(
@@ -67,10 +71,12 @@ class DualSDRDialog(SendRecvDialog):
             source.setEnabled(False)
             widget.selected_device_changed.connect(self.init_second_radio)
             widget.device_list_fetched.connect(self.populate_other_radio_list)
+            widget.device_list_refresh_changed.connect(self.update_dual_refresh_indicators)
             self.second_settings = widget
             self.second_group.layout().addWidget(widget)
             widget.update_for_new_device(overwrite_settings=False)
 
+        self.update_dual_refresh_indicators()
         primary = self.device_settings_widget.ui.comboBoxDeviceIdentifier
         if primary.count():
             if not self.second_settings.ui.comboBoxDeviceIdentifier.count():
@@ -78,6 +84,17 @@ class DualSDRDialog(SendRecvDialog):
                 self.populate_other_radio_list(self.device, radios)
         else:
             self.device_settings_widget.on_btn_refresh_device_identifier_clicked()
+
+    def update_dual_refresh_indicators(self):
+        """Show USB enumeration in both selectors while dual capture is enabled."""
+        primary = self.device_settings_widget
+        secondary = self.second_settings
+        if secondary is None:
+            return
+        dual = self.dual_capture.isChecked()
+        # Each widget keeps its own scan state if both Refresh buttons were used.
+        primary.set_shared_device_refresh(dual and secondary.is_refreshing_device_list)
+        secondary.set_shared_device_refresh(dual and primary.is_refreshing_device_list)
 
     def init_second_radio(self):
         """Create a native RTL-SDR receiver in the dialog's receive mode."""

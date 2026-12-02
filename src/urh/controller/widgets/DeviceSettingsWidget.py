@@ -2,8 +2,8 @@ import threading
 from statistics import median
 
 import numpy as np
-from PyQt6.QtCore import QRegularExpression, pyqtSlot, pyqtSignal
-from PyQt6.QtGui import QRegularExpressionValidator, QIcon
+from PyQt6.QtCore import QRegularExpression, Qt, QTimer, pyqtSlot, pyqtSignal
+from PyQt6.QtGui import QRegularExpressionValidator, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import QWidget, QSpinBox, QLabel, QComboBox, QSlider
 
 from urh import settings
@@ -21,11 +21,49 @@ from urh.util.ProjectManager import ProjectManager
 LAST_RX_DEVICE_KEY = "last_rx_device_name"
 
 
+class DeviceRefreshIndicator(QWidget):
+    """Animate only while the device selector is enumerating hardware."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFixedSize(16, 16)
+        self.setAccessibleName(self.tr("Refreshing device identifiers"))
+        self.angle = 0
+        self.timer = QTimer(self)
+        self.timer.setInterval(50)
+        self.timer.timeout.connect(self.advance)
+        self.hide()
+
+    def set_running(self, running):
+        if running:
+            if self.timer.isActive():
+                return
+            self.angle = 0
+            self.show()
+            self.timer.start()
+        else:
+            self.timer.stop()
+            self.hide()
+
+    def advance(self):
+        self.angle = (self.angle + 24) % 360
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(self.palette().color(self.foregroundRole()), 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawArc(self.rect().adjusted(2, 2, -2, -2), -self.angle * 16, 260 * 16)
+
+
 class DeviceSettingsWidget(QWidget):
     selected_device_changed = pyqtSignal()
     gain_edited = pyqtSignal()
     device_parameters_changed = pyqtSignal(dict)
     device_list_fetched = pyqtSignal(object, list)
+    device_list_refresh_changed = pyqtSignal()
 
     def __init__(
         self,
@@ -39,9 +77,14 @@ class DeviceSettingsWidget(QWidget):
         super().__init__(parent)
         self.ui = Ui_FormDeviceSettings()
         self.ui.setupUi(self)
+        self.device_refresh_indicator = DeviceRefreshIndicator(self.ui.frame_2)
+        self.ui.gridLayout.addWidget(
+            self.device_refresh_indicator, 1, 3, Qt.AlignmentFlag.AlignVCenter
+        )
 
         self.__device = None  # type: VirtualDevice
-        self.__fetching_device_list = False
+        self.__refreshing_device = None
+        self.__shared_device_refresh = False
 
         self.is_tx = is_tx
         self.is_rx = not is_tx
@@ -716,6 +759,9 @@ class DeviceSettingsWidget(QWidget):
             pass
 
     def update_for_new_device(self, overwrite_settings=True):
+        self.__refreshing_device = None
+        self.set_shared_device_refresh(False)
+        self.device_list_refresh_changed.emit()
         if self.device is not None:
             self.device.free_data()
 
@@ -747,16 +793,39 @@ class DeviceSettingsWidget(QWidget):
         """
         settings.write(LAST_RX_DEVICE_KEY, self.ui.cbDevice.itemText(index))
 
+    @property
+    def is_refreshing_device_list(self):
+        """Return whether this selector is performing a hardware scan."""
+        return self.__refreshing_device is not None
+
+    def set_shared_device_refresh(self, running):
+        """Keep the spinner running while either this selector or its peer scans."""
+        self.__shared_device_refresh = running
+        self.update_device_refresh_indicator()
+
+    def update_device_refresh_indicator(self):
+        """Animate until both local and shared scans have finished."""
+        self.device_refresh_indicator.set_running(
+            self.is_refreshing_device_list or self.__shared_device_refresh
+        )
+
     @pyqtSlot()
     def on_btn_refresh_device_identifier_clicked(self):
-        if self.device is None or self.__fetching_device_list:
+        device = self.device
+        if device is None or self.__refreshing_device is device:
             return
         # USB enumeration takes seconds (e.g. RTL-SDR on Windows): run it off the GUI thread
-        self.__fetching_device_list = True
+        self.__refreshing_device = device
+        self.update_device_refresh_indicator()
+        self.device_list_refresh_changed.emit()
         self.ui.comboBoxDeviceIdentifier.clear()
-        threading.Thread(
-            target=self.__fetch_device_list, args=(self.device,), daemon=True
-        ).start()
+        try:
+            threading.Thread(
+                target=self.__fetch_device_list, args=(device,), daemon=True
+            ).start()
+        except RuntimeError as error:
+            logger.exception(error)
+            self.on_device_list_fetched(device, [])
 
     def __fetch_device_list(self, device: VirtualDevice):
         """
@@ -778,10 +847,12 @@ class DeviceSettingsWidget(QWidget):
 
     @pyqtSlot(object, list)
     def on_device_list_fetched(self, device: VirtualDevice, device_list: list):
-        self.__fetching_device_list = False
         if device is not self.device:
             return  # another device was selected in the meantime
 
+        self.__refreshing_device = None
+        self.update_device_refresh_indicator()
+        self.device_list_refresh_changed.emit()
         self.ui.comboBoxDeviceIdentifier.clear()
         self.ui.comboBoxDeviceIdentifier.addItems(device_list)
 
