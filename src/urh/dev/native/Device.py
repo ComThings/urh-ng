@@ -5,6 +5,7 @@ from enum import Enum
 from multiprocessing import Value, Process, Pipe
 from multiprocessing.connection import Connection
 from pickle import UnpicklingError
+from threading import BrokenBarrierError
 
 import numpy as np
 from urh.util.Formatter import Formatter
@@ -95,6 +96,7 @@ class Device(object):
                 if isinstance(value, int) or isinstance(value, float):
                     value = Formatter.big_value_with_suffix(value)
                 ctrl_connection.send("{0} to {1}:{2}".format(tag, value, ret))
+                return ret
             except AttributeError as e:
                 logger.warning(str(e))
 
@@ -104,13 +106,28 @@ class Device(object):
 
     @classmethod
     def init_device(
-        cls, ctrl_connection: Connection, is_tx: bool, parameters: OrderedDict
+        cls,
+        ctrl_connection: Connection,
+        is_tx: bool,
+        parameters: OrderedDict,
+        require_rx_tuning=False,
     ) -> bool:
+        """Apply device parameters and optionally require successful receive tuning."""
         if cls.setup_device(
             ctrl_connection, device_identifier=parameters["identifier"]
         ):
             for parameter, value in parameters.items():
-                cls.process_command((parameter, value), ctrl_connection, is_tx)
+                result = cls.process_command((parameter, value), ctrl_connection, is_tx)
+                if (
+                    require_rx_tuning
+                    and parameter in (
+                        cls.Command.SET_FREQUENCY.name,
+                        cls.Command.SET_SAMPLE_RATE.name,
+                    )
+                    and result != 0
+                ):
+                    cls.shutdown_device(ctrl_connection, is_tx=False)
+                    return False
             return True
         else:
             return False
@@ -155,8 +172,13 @@ class Device(object):
         data_connection: Connection,
         ctrl_connection: Connection,
         dev_parameters: OrderedDict,
+        start_barrier=None,
     ):
-        if not cls.init_device(ctrl_connection, is_tx=False, parameters=dev_parameters):
+        """Run the native receive worker and send IQ blocks to the parent process."""
+        tuning_options = {"require_rx_tuning": True} if start_barrier is not None else {}
+        if not cls.init_device(
+            ctrl_connection, is_tx=False, parameters=dev_parameters, **tuning_options
+        ):
             ctrl_connection.send("failed to start rx mode")
             return False
 
@@ -168,6 +190,16 @@ class Device(object):
             # Many SDRs like HackRF or AirSpy do not need to calculate SYNC_RX_CHUNK_SIZE
             # as default values are either fine or given by the hardware
             pass
+
+        if start_barrier is not None:
+            # Match the software start across receivers after configuration. The
+            # subsequent USB resets still run on separate hardware.
+            try:
+                start_barrier.wait()
+            except BrokenBarrierError:
+                ctrl_connection.send("failed to start rx mode: paired start cancelled")
+                cls.shutdown_device(ctrl_connection, is_tx=False)
+                return False
 
         if cls.ASYNCHRONOUS:
             ret = cls.enter_async_receive_mode(data_connection, ctrl_connection)
@@ -188,7 +220,11 @@ class Device(object):
                 except KeyboardInterrupt:
                     pass
             else:
-                cls.receive_sync(data_connection)
+                try:
+                    cls.receive_sync(data_connection)
+                except OSError as error:
+                    ctrl_connection.send("Receive failed: {}".format(error))
+                    break
             while ctrl_connection.poll():
                 try:
                     result = cls.process_command(
@@ -336,6 +372,7 @@ class Device(object):
         )
         self.current_recv_index = 0
         self.is_receiving = False
+        self.paired_receive = False
         self.is_transmitting = False
 
         self.device_ip = "192.168.10.2"  # For USRP and RTLSDRTCP
@@ -418,13 +455,14 @@ class Device(object):
     def send_process_arguments(self):
         return self.child_ctrl_conn, self.send_config, self.device_parameters
 
-    def init_recv_buffer(self):
+    def init_recv_buffer(self, buffer_divisor=1):
+        """Allocate this receiver's share of the capture buffer."""
         if self.receive_buffer is None:
             num_samples = settings.get_receive_buffer_size(
                 self.resume_on_full_receive_buffer, self.is_in_spectrum_mode
             )
             self.receive_buffer = IQArray(
-                None, dtype=self.DATA_TYPE, n=int(num_samples)
+                None, dtype=self.DATA_TYPE, n=max(1, num_samples // buffer_divisor)
             )
 
     def log_retcode(self, retcode: int, action: str, msg=""):
@@ -672,22 +710,34 @@ class Device(object):
     def reset_first_data_timestamp(self):
         self.__first_data_timestamp = 0
 
-    def start_rx_mode(self):
+    def start_rx_mode(self, start_barrier=None):
+        """Start the native worker and the parent threads that drain its pipes."""
         self.__first_data_timestamp = 0
-        self.init_recv_buffer()
+        self.paired_receive = start_barrier is not None
+        if start_barrier is None:
+            self.init_recv_buffer()
+        else:
+            self.init_recv_buffer(buffer_divisor=1 if self.is_in_spectrum_mode else 2)
         self.parent_data_conn, self.child_data_conn = Pipe(duplex=False)
         self.parent_ctrl_conn, self.child_ctrl_conn = Pipe()
 
         self.is_receiving = True
         logger.info("{0}: Starting RX Mode".format(self.__class__.__name__))
+        arguments = self.receive_process_arguments
+        if start_barrier is not None:
+            arguments += (start_barrier,)
         self.receive_process = Process(
-            target=self.receive_process_function, args=self.receive_process_arguments
+            target=self.receive_process_function, args=arguments
         )
         self.receive_process.daemon = True
         self._start_read_rcv_buffer_thread()
         self._start_read_message_thread()
         try:
             self.receive_process.start()
+            if self.paired_receive:
+                # Only the child should hold these ends so the readers see EOF.
+                self.child_data_conn.close()
+                self.child_ctrl_conn.close()
         except OSError as e:
             logger.error(repr(e))
             self.device_messages.append(repr(e))
@@ -722,6 +772,11 @@ class Device(object):
                 connection.close()
             except OSError as e:
                 logger.exception(e)
+        if self.paired_receive:
+            for name in ("read_recv_buffer_thread", "read_dev_msg_thread"):
+                worker = getattr(self, name, None)
+                if worker is not None and worker is not threading.current_thread():
+                    worker.join(self.JOIN_TIMEOUT)
 
     def start_tx_mode(
         self, samples_to_send: np.ndarray = None, repeats=None, resume=False
@@ -834,6 +889,17 @@ class Device(object):
                     self.current_recv_index = 0
                     if n_samples >= len(self.receive_buffer):
                         n_samples = len(self.receive_buffer) - 1
+                elif self.paired_receive:
+                    # Preserve the final samples that fit and let the parent stop
+                    # both workers together when it polls their receive state.
+                    end = len(self.receive_buffer)
+                    self.receive_buffer[self.current_recv_index : end] = samples[
+                        : end - self.current_recv_index
+                    ]
+                    self.current_recv_index = end
+                    self.device_messages.append("Receive buffer is full.")
+                    self.is_receiving = False
+                    return
                 else:
                     self.stop_rx_mode(
                         "Receiving buffer is full {0}/{1}".format(

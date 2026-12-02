@@ -32,10 +32,13 @@ class RTLSDR(Device):
 
     @classmethod
     def setup_device(cls, ctrl_connection: Connection, device_identifier):
+        """Open the selected dongle and enable manual control of its tuner gain."""
         # identifier gets set in self.receive_process_arguments
         device_number = int(device_identifier)
         ret = rtlsdr.open(device_number)
         ctrl_connection.send("OPEN (#{}):{}".format(device_number, ret))
+        if ret == 0:
+            ctrl_connection.send("MANUAL_GAIN:{}".format(rtlsdr.set_tuner_gain_mode(1)))
         return ret == 0
 
     @classmethod
@@ -46,7 +49,11 @@ class RTLSDR(Device):
 
     @classmethod
     def receive_sync(cls, data_conn: Connection):
-        data_conn.send_bytes(rtlsdr.read_sync())
+        """Read a block of complete interleaved I/Q pairs from this worker's radio."""
+        data = rtlsdr.read_sync()
+        if not data or len(data) % 2:
+            raise OSError("RTL-SDR returned an incomplete IQ block")
+        data_conn.send_bytes(data)
 
     @classmethod
     def shutdown_device(cls, ctrl_connection, is_tx: bool):

@@ -796,7 +796,16 @@ class VirtualDevice(QObject):
         else:
             raise ValueError("Spectrum x only available in spectrum mode")
 
-    def start(self):
+    @property
+    def native_receive_active(self):
+        """Return whether the native receiver is still accepting samples from a live worker."""
+        if not self.backend_is_native or self.mode == Mode.send:
+            return False
+        process = getattr(self.__dev, "receive_process", None)
+        return self.__dev.is_receiving and process is not None and process.is_alive()
+
+    def start(self, receive_barrier=None):
+        """Start the device, optionally gating native receive on a shared barrier."""
         self.__data_timestamp = time.time()
         if self.backend == Backends.grc:
             self.__dev.setTerminationEnabled(True)
@@ -806,8 +815,10 @@ class VirtualDevice(QObject):
         elif self.backend == Backends.native:
             if self.mode == Mode.send:
                 self.__dev.start_tx_mode(resume=True)
-            else:
+            elif receive_barrier is None:
                 self.__dev.start_rx_mode()
+            else:
+                self.__dev.start_rx_mode(start_barrier=receive_barrier)
 
             self.emit_started_signal()
         elif self.backend == Backends.network:
