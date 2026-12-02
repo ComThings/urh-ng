@@ -110,6 +110,12 @@ class SpectrumDialogController(DualSDRDialog):
         self.ui.btnStart.setToolTip(self.tr("Start"))
         self.ui.btnStop.setToolTip(self.tr("Stop"))
         self.add_close_button(self.ui.horizontalLayout)
+        toolbar = self.ui.horizontalLayout
+        toolbar.insertWidget(
+            toolbar.indexOf(self.close_button) + 1, self.ui.txtEditErrors, 1
+        )
+        self.ui.txtEditErrors.setMaximumHeight(self.close_button.minimumHeight())
+        self.ui.txtEditErrors.setPlaceholderText(self.tr("Device log"))
 
         self.scene_manager = FFTSceneManager(
             parent=self, graphic_view=self.graphics_view
@@ -660,8 +666,7 @@ class SpectrumDialogController(DualSDRDialog):
         self.second_const_scene.clear()
         self.second_waterfall.clear()
 
-    @staticmethod
-    def draw_spectrum(device, manager, view):
+    def draw_spectrum(self, device, manager, view):
         """Plot one receiver's FFT on a frequency axis centered on its own tuning."""
         x, y = device.spectrum
         if x is None or y is None:
@@ -671,8 +676,24 @@ class SpectrumDialogController(DualSDRDialog):
         manager.plot_data = y
         manager.init_scene()
         manager.show_full_scene()
-        view.fitInView(view.sceneRect())
+        self.fit_spectrum(view)
         return x, y
+
+    def fit_spectrum(self, view):
+        """Fit the frequency axis and reapply the amplitude scale on each redraw."""
+        if view.sceneRect().isEmpty():
+            return
+        view.resetTransform()
+        view.fitInView(view.sceneRect())
+        view.scale(1, self.current_y_slider_value)
+        view.centerOn(view.sceneRect().center())
+
+    @pyqtSlot(int)
+    def on_slider_y_scale_value_changed(self, new_value):
+        self.current_y_slider_value = new_value
+        self.fit_spectrum(self.graphics_view)
+        if self.dual_capture.isChecked():
+            self.fit_spectrum(self.second_spectrum_view)
 
     @pyqtSlot(QWheelEvent)
     def on_graphics_view_wheel_event_triggered(self, event: QWheelEvent):
