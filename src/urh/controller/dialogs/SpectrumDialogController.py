@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QGraphicsView,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QWidget,
     QLabel,
     QProgressBar,
@@ -123,12 +124,15 @@ class SpectrumDialogController(DualSDRDialog):
         self.ui.graphicsViewSpectrogram = WaterfallView(self.ui.page_spectrum)
         self.ui.graphicsViewSpectrogram.setObjectName("graphicsViewSpectrogram")
         self.second_waterfall = WaterfallView(self.ui.page_spectrum)
-        waterfalls = QWidget(self.ui.page_spectrum)
-        waterfall_layout = QHBoxLayout(waterfalls)
-        waterfall_layout.setContentsMargins(0, 0, 0, 0)
-        waterfall_layout.addWidget(self.ui.graphicsViewSpectrogram, 1)
-        waterfall_layout.addWidget(self.second_waterfall, 1)
-        layout.insertWidget(1, waterfalls, 1)
+        plots = QWidget(self.ui.page_spectrum)
+        self.plots_layout = QGridLayout(plots)
+        self.plots_layout.setContentsMargins(0, 0, 0, 0)
+        self.plots_layout.setColumnStretch(0, 1)
+        self.plots_layout.setColumnStretch(1, 1)
+        self.plots_layout.setRowStretch(0, 1)
+        self.plots_layout.setRowStretch(1, 1)
+        self.plots_layout.addWidget(self.second_waterfall, 1, 1)
+        layout.insertWidget(1, plots, 1)
 
         self._mod_counter = 0
         self.__setup_extras()
@@ -141,16 +145,13 @@ class SpectrumDialogController(DualSDRDialog):
         self.second_spectrum_view.setScene(self.second_scene_manager.scene)
         self.second_spectrum_view.freq_clicked.connect(self.set_second_frequency)
         layout.removeWidget(self.graphics_view)
-        spectra = QWidget(self.ui.page_spectrum)
-        spectra_layout = QHBoxLayout(spectra)
-        spectra_layout.setContentsMargins(0, 0, 0, 0)
-        first_column = self.plot_column(self.first_spectrum_label, self.graphics_view)
+        self.first_spectrum_column = self.plot_column(
+            self.first_spectrum_label, self.graphics_view
+        )
         self.second_spectrum_column = self.plot_column(
             self.second_spectrum_label, self.second_spectrum_view
         )
-        spectra_layout.addWidget(first_column, 1)
-        spectra_layout.addWidget(self.second_spectrum_column, 1)
-        layout.insertWidget(0, spectra, 1)
+        self.plots_layout.addWidget(self.second_spectrum_column, 0, 1)
         self.set_dual_spectrum_visible(False)
 
         self.gain_timer = QTimer(self)
@@ -168,11 +169,6 @@ class SpectrumDialogController(DualSDRDialog):
     def __setup_extras(self):
         layout = self.ui.page_spectrum.layout()
 
-        row = QWidget()
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(2)
-
         self._time_view = QGraphicsView()
         self._time_scene = QGraphicsScene()
         self._time_view.setScene(self._time_scene)
@@ -184,7 +180,6 @@ class SpectrumDialogController(DualSDRDialog):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.first_time_label = QLabel(self.tr("SDR 1 IQ"))
-        rl.addWidget(self.plot_column(self.first_time_label, self._time_view), 2)
 
         self.second_time_view = QGraphicsView()
         self.second_time_scene = QGraphicsScene(self.second_time_view)
@@ -196,25 +191,17 @@ class SpectrumDialogController(DualSDRDialog):
         self.second_time_view.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
+        self._const_view, self._const_scene = self.create_constellation_view()
+        self.second_const_view, self.second_const_scene = self.create_constellation_view()
+        # Reserve constellation space inside each SDR column.
+        self.first_time_group = self.plot_column(
+            self.first_time_label, self.iq_plot_row(self._time_view, self._const_view)
+        )
         self.second_time_group = self.plot_column(
-            QLabel(self.tr("SDR 2 IQ")), self.second_time_view
+            QLabel(self.tr("SDR 2 IQ")),
+            self.iq_plot_row(self.second_time_view, self.second_const_view),
         )
-        rl.addWidget(self.second_time_group, 2)
-
-        self._const_view = QGraphicsView()
-        self._const_scene = QGraphicsScene()
-        self._const_view.setScene(self._const_scene)
-        self._const_view.setMaximumHeight(120)
-        self._const_view.setFixedWidth(120)
-        self._const_view.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self._const_view.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        rl.addWidget(self._const_view, 0)
-
-        layout.addWidget(row)
+        self.plots_layout.addWidget(self.second_time_group, 2, 1)
 
         # Modulation bar
         bar = QFrame()
@@ -303,25 +290,47 @@ class SpectrumDialogController(DualSDRDialog):
 
     # ── Constellation ────────────────────────────────────────
 
-    def __update_const(self, iq):
+    @staticmethod
+    def create_constellation_view():
+        """Create one receiver's square I/Q scatter plot."""
+        view = QGraphicsView()
+        scene = QGraphicsScene(view)
+        view.setScene(scene)
+        view.setMaximumHeight(120)
+        view.setFixedWidth(120)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        return view, scene
+
+    @staticmethod
+    def iq_plot_row(time_view, constellation_view):
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(time_view, 1)
+        layout.addWidget(constellation_view)
+        return row
+
+    @staticmethod
+    def __update_const(iq, view, scene):
         if iq is None or len(iq) < 2:
             return
         try:
-            self._const_scene.clear()
-            sz = max(self._const_view.viewport().width(), 40)
+            scene.clear()
+            sz = max(view.viewport().width(), 40)
             cx = cy = sz / 2.0
             i_d = np.real(iq).astype(np.float64)
             q_d = np.imag(iq).astype(np.float64)
             pk = max(float(np.max(np.abs(i_d))), float(np.max(np.abs(q_d))), 1e-10)
             sc = (sz * 0.44) / pk
             pg = QPen(QColor(60, 60, 60), 0.5, Qt.PenStyle.DashLine)
-            self._const_scene.addLine(0, cy, sz, cy, pg)
-            self._const_scene.addLine(cx, 0, cx, sz, pg)
+            scene.addLine(0, cy, sz, cy, pg)
+            scene.addLine(cx, 0, cx, sz, pg)
             br = QBrush(QColor(0, 255, 100, 140))
             pn = QPen(Qt.PenStyle.NoPen)
             step = max(1, len(iq) // 512)
             for j in range(0, len(iq), step):
-                self._const_scene.addEllipse(
+                scene.addEllipse(
                     cx + float(i_d[j]) * sc - 1,
                     cy - float(q_d[j]) * sc - 1,
                     2,
@@ -329,8 +338,8 @@ class SpectrumDialogController(DualSDRDialog):
                     pn,
                     br,
                 )
-            self._const_scene.setSceneRect(0, 0, sz, sz)
-            self._const_view.fitInView(
+            scene.setSceneRect(0, 0, sz, sz)
+            view.fitInView(
                 0, 0, sz, sz, Qt.AspectRatioMode.IgnoreAspectRatio
             )
         except Exception:
@@ -473,9 +482,13 @@ class SpectrumDialogController(DualSDRDialog):
                 self.second_waterfall.append_samples(second.data)
                 end = second.current_index
                 samples = second.data[max(0, end - 2048) : end].astype(np.float32)
+                iq_second = samples[:, 0] + 1j * samples[:, 1]
                 self.__update_time(
-                    samples[:, 0] + 1j * samples[:, 1],
+                    iq_second,
                     self.second_time_view, self.second_time_scene,
+                )
+                self.__update_const(
+                    iq_second, self.second_const_view, self.second_const_scene
                 )
             x, y = self.draw_spectrum(self.device, self.scene_manager, self.graphics_view)
             if x is None or y is None:
@@ -533,7 +546,7 @@ class SpectrumDialogController(DualSDRDialog):
             # Time domain + constellation + modulation
             if len(iq) >= 2:
                 self.__update_time(iq, self._time_view, self._time_scene)
-                self.__update_const(iq)
+                self.__update_const(iq, self._const_view, self._const_scene)
                 self.__update_mod(iq, x, y)
 
     # ── Unchanged overrides ──────────────────────────────────
@@ -591,6 +604,12 @@ class SpectrumDialogController(DualSDRDialog):
         self.second_waterfall.setVisible(visible)
         self.first_time_label.setVisible(visible)
         self.second_time_group.setVisible(visible)
+        # A shared grid keeps the divider aligned through the FFT, waterfall and IQ.
+        span = 1 if visible else 2
+        for row, widget in enumerate((
+            self.first_spectrum_column, self.ui.graphicsViewSpectrogram, self.first_time_group
+        )):
+            self.plots_layout.addWidget(widget, row, 0, 1, span)
 
     @staticmethod
     def plot_column(label, view):
@@ -628,6 +647,7 @@ class SpectrumDialogController(DualSDRDialog):
         self.second_scene_manager.clear_path()
         self.second_scene_manager.clear_peak()
         self.second_time_scene.clear()
+        self.second_const_scene.clear()
         self.second_waterfall.clear()
 
     @staticmethod
