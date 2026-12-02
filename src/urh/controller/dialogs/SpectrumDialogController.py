@@ -6,12 +6,12 @@ from PyQt6.QtGui import (
     QWheelEvent,
     QIcon,
     QPixmap,
-    QResizeEvent,
     QPen,
     QColor,
     QPainterPath,
     QBrush,
     QFont,
+    QPainter,
 )
 from PyQt6.QtWidgets import (
     QGraphicsScene,
@@ -25,13 +25,70 @@ from PyQt6.QtWidgets import (
     QSpinBox,
 )
 
-from urh.controller.dialogs.SendRecvDialog import SendRecvDialog
+from urh.controller.dialogs.DualSDRDialog import DualSDRDialog
 from urh.dev.VirtualDevice import VirtualDevice, Mode
 from urh.signalprocessing.Spectrogram import Spectrogram
 from urh.ui.painting.FFTSceneManager import FFTSceneManager
+from urh.ui.views.LiveGraphicView import LiveGraphicView
 
 
-class SpectrumDialogController(SendRecvDialog):
+class WaterfallView(QGraphicsView):
+    """Render a scrolling spectrogram with a bounded history for one receiver."""
+
+    HISTORY = 20 * Spectrogram.DEFAULT_FFT_WINDOW_SIZE
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        scene = QGraphicsScene(self)
+        # Rows are appended and dropped in order as the visible window moves.
+        # A spatial index would have to be rebuilt repeatedly during capture.
+        scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
+        self.setScene(scene)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+        self.rows = deque()
+        self.clear()
+
+    def clear(self):
+        """Drop all rows and reset the visible history to its starting position."""
+        self.rows.clear()
+        self.scene().clear()
+        self.next_y = 0
+        self.scene().setSceneRect(0, 0, Spectrogram.DEFAULT_FFT_WINDOW_SIZE, self.HISTORY)
+        self.fitInView(self.sceneRect())
+
+    def append_samples(self, samples):
+        """Add a spectrogram block and discard rows that have scrolled out of view."""
+        spectrogram = Spectrogram(samples)
+        spectrogram.data_min, spectrogram.data_max = -80, 10
+        try:
+            pixmap = QPixmap.fromImage(spectrogram.create_spectrogram_image(transpose=True))
+        except MemoryError:
+            self.clear()
+            return
+        if pixmap.isNull():
+            return
+
+        scene = self.scene()
+        item = scene.addPixmap(pixmap)
+        item.setY(self.next_y)
+        self.next_y += pixmap.height()
+        self.rows.append(item)
+
+        top = self.next_y - self.HISTORY
+        while self.rows and self.rows[0].y() + self.rows[0].pixmap().height() <= top:
+            scene.removeItem(self.rows.popleft())
+        if top > 0:
+            scene.setSceneRect(0, top, Spectrogram.DEFAULT_FFT_WINDOW_SIZE, self.HISTORY)
+            self.ensureVisible(item)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fitInView(self.sceneRect())
+
+
+class SpectrumDialogController(DualSDRDialog):
     def __init__(self, project_manager, parent=None, testing_mode=False):
         super().__init__(
             project_manager, is_tx=False, parent=parent, testing_mode=testing_mode
@@ -57,15 +114,44 @@ class SpectrumDialogController(SendRecvDialog):
         self.graphics_view.setScene(self.scene_manager.scene)
         self.graphics_view.scene_manager = self.scene_manager
 
-        spectrogram_scene = QGraphicsScene()
-        # Rows are only appended and dropped in order; the BSP index would be rebuilt
-        # repeatedly as the sliding scene rect moves (100-650 ms GUI stalls)
-        spectrogram_scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
-        self.ui.graphicsViewSpectrogram.setScene(spectrogram_scene)
-        self.__clear_spectrogram()
+        layout = self.ui.page_spectrum.layout()
+        # Replace the generated single view with two views that each own their history.
+        original_waterfall = self.ui.graphicsViewSpectrogram
+        layout.removeWidget(original_waterfall)
+        original_waterfall.hide()
+        original_waterfall.deleteLater()
+        self.ui.graphicsViewSpectrogram = WaterfallView(self.ui.page_spectrum)
+        self.ui.graphicsViewSpectrogram.setObjectName("graphicsViewSpectrogram")
+        self.second_waterfall = WaterfallView(self.ui.page_spectrum)
+        waterfalls = QWidget(self.ui.page_spectrum)
+        waterfall_layout = QHBoxLayout(waterfalls)
+        waterfall_layout.setContentsMargins(0, 0, 0, 0)
+        waterfall_layout.addWidget(self.ui.graphicsViewSpectrogram, 1)
+        waterfall_layout.addWidget(self.second_waterfall, 1)
+        layout.insertWidget(1, waterfalls, 1)
 
         self._mod_counter = 0
         self.__setup_extras()
+        self.init_dual_sdr(project_manager, Mode.spectrum)
+        self.first_spectrum_label = QLabel(self.tr("SDR 1"))
+        self.second_spectrum_label = QLabel(self.tr("SDR 2"))
+        self.second_spectrum_view = LiveGraphicView(parent=self.ui.page_spectrum)
+        self.second_scene_manager = FFTSceneManager(self, self.second_spectrum_view)
+        self.second_spectrum_view.scene_manager = self.second_scene_manager
+        self.second_spectrum_view.setScene(self.second_scene_manager.scene)
+        self.second_spectrum_view.freq_clicked.connect(self.set_second_frequency)
+        layout.removeWidget(self.graphics_view)
+        spectra = QWidget(self.ui.page_spectrum)
+        spectra_layout = QHBoxLayout(spectra)
+        spectra_layout.setContentsMargins(0, 0, 0, 0)
+        first_column = self.plot_column(self.first_spectrum_label, self.graphics_view)
+        self.second_spectrum_column = self.plot_column(
+            self.second_spectrum_label, self.second_spectrum_view
+        )
+        spectra_layout.addWidget(first_column, 1)
+        spectra_layout.addWidget(self.second_spectrum_column, 1)
+        layout.insertWidget(0, spectra, 1)
+        self.set_dual_spectrum_visible(False)
 
         self.gain_timer = QTimer(self)
         self.gain_timer.setSingleShot(True)
@@ -97,7 +183,23 @@ class SpectrumDialogController(SendRecvDialog):
         self._time_view.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        rl.addWidget(self._time_view, 2)
+        self.first_time_label = QLabel(self.tr("SDR 1 IQ"))
+        rl.addWidget(self.plot_column(self.first_time_label, self._time_view), 2)
+
+        self.second_time_view = QGraphicsView()
+        self.second_time_scene = QGraphicsScene(self.second_time_view)
+        self.second_time_view.setScene(self.second_time_scene)
+        self.second_time_view.setMaximumHeight(120)
+        self.second_time_view.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.second_time_view.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.second_time_group = self.plot_column(
+            QLabel(self.tr("SDR 2 IQ")), self.second_time_view
+        )
+        rl.addWidget(self.second_time_group, 2)
 
         self._const_view = QGraphicsView()
         self._const_scene = QGraphicsScene()
@@ -164,58 +266,16 @@ class SpectrumDialogController(SendRecvDialog):
 
     # ── Spectrogram ──────────────────────────────────────────
 
-    # Waterfall history kept in the scene (rows); older rows are dropped to bound memory
-    SPECTROGRAM_HISTORY = 20 * Spectrogram.DEFAULT_FFT_WINDOW_SIZE
-
-    def __clear_spectrogram(self):
-        self.ui.graphicsViewSpectrogram.scene().clear()
-        ws = Spectrogram.DEFAULT_FFT_WINDOW_SIZE
-        self.ui.graphicsViewSpectrogram.scene().setSceneRect(
-            0, 0, ws, self.SPECTROGRAM_HISTORY
-        )
-        self.spectrogram_y_pos = 0
-        self._spectrogram_items = deque()
-        self.ui.graphicsViewSpectrogram.fitInView(
-            self.ui.graphicsViewSpectrogram.sceneRect()
-        )
-
-    def __update_spectrogram(self):
-        spectrogram = Spectrogram(self.device.data)
-        spectrogram.data_min = -80
-        spectrogram.data_max = 10
-        scene = self.ui.graphicsViewSpectrogram.scene()
-        pixmap = QPixmap.fromImage(spectrogram.create_spectrogram_image(transpose=True))
-        item = scene.addPixmap(pixmap)
-        item.moveBy(0, self.spectrogram_y_pos)
-        self.spectrogram_y_pos += pixmap.height()
-        self._spectrogram_items.append(item)
-
-        top = self.spectrogram_y_pos - self.SPECTROGRAM_HISTORY
-        while self._spectrogram_items:
-            oldest = self._spectrogram_items[0]
-            if oldest.y() + oldest.pixmap().height() > top:
-                break
-            scene.removeItem(self._spectrogram_items.popleft())
-
-        if top > 0:
-            # Slide the visible window along with the newest rows
-            scene.setSceneRect(
-                0,
-                top,
-                Spectrogram.DEFAULT_FFT_WINDOW_SIZE,
-                self.SPECTROGRAM_HISTORY,
-            )
-            self.ui.graphicsViewSpectrogram.ensureVisible(item)
-
     # ── Time Domain ──────────────────────────────────────────
 
-    def __update_time(self, iq):
+    @staticmethod
+    def __update_time(iq, view, scene):
         if iq is None or len(iq) < 2:
             return
         try:
-            self._time_scene.clear()
-            w = max(self._time_view.viewport().width(), 40)
-            h = max(self._time_view.viewport().height(), 40)
+            scene.clear()
+            w = max(view.viewport().width(), 40)
+            h = max(view.viewport().height(), 40)
             mid = h / 2.0
             i_d = np.real(iq).astype(np.float64)
             q_d = np.imag(iq).astype(np.float64)
@@ -228,16 +288,16 @@ class SpectrumDialogController(SendRecvDialog):
                 p.moveTo(0, mid - float(data[0]) * sy)
                 for j in range(step, len(data), step):
                     p.lineTo(j * sx, mid - float(data[j]) * sy)
-                self._time_scene.addPath(p, QPen(col, 1))
-            self._time_scene.addLine(
+                scene.addPath(p, QPen(col, 1))
+            scene.addLine(
                 0,
                 mid,
                 w,
                 mid,
                 QPen(QColor(80, 80, 80), 0.5, Qt.PenStyle.DashLine),
             )
-            self._time_scene.setSceneRect(0, 0, w, h)
-            self._time_view.fitInView(0, 0, w, h, Qt.AspectRatioMode.IgnoreAspectRatio)
+            scene.setSceneRect(0, 0, w, h)
+            view.fitInView(0, 0, w, h, Qt.AspectRatioMode.IgnoreAspectRatio)
         except Exception:
             pass
 
@@ -405,23 +465,23 @@ class SpectrumDialogController(SendRecvDialog):
 
     def update_view(self):
         if super().update_view():
-            x, y = self.device.spectrum
+            if self.dual_capture.isChecked() and self.second_device.current_index > 0:
+                second = self.second_device
+                self.draw_spectrum(
+                    second, self.second_scene_manager, self.second_spectrum_view
+                )
+                self.second_waterfall.append_samples(second.data)
+                end = second.current_index
+                samples = second.data[max(0, end - 2048) : end].astype(np.float32)
+                self.__update_time(
+                    samples[:, 0] + 1j * samples[:, 1],
+                    self.second_time_view, self.second_time_scene,
+                )
+            x, y = self.draw_spectrum(self.device, self.scene_manager, self.graphics_view)
             if x is None or y is None:
                 return
 
-            # FFT display (original, untouched)
-            self.scene_manager.scene.frequencies = x
-            self.scene_manager.plot_data = y
-            self.scene_manager.init_scene()
-            self.scene_manager.show_full_scene()
-            self.graphics_view.fitInView(self.graphics_view.sceneRect())
-
-            # Spectrogram
-            try:
-                self.__update_spectrogram()
-            except MemoryError:
-                self.__clear_spectrogram()
-                self.__update_spectrogram()
+            self.ui.graphicsViewSpectrogram.append_samples(self.device.data)
 
             # Get IQ samples from device buffer.
             # In spectrum mode, receive_buffer is circular. Use
@@ -472,7 +532,7 @@ class SpectrumDialogController(SendRecvDialog):
 
             # Time domain + constellation + modulation
             if len(iq) >= 2:
-                self.__update_time(iq)
+                self.__update_time(iq, self._time_view, self._time_scene)
                 self.__update_const(iq)
                 self.__update_mod(iq, x, y)
 
@@ -480,12 +540,10 @@ class SpectrumDialogController(SendRecvDialog):
 
     def _eliminate_graphic_view(self):
         super()._eliminate_graphic_view()
-        sg = self.ui.graphicsViewSpectrogram
-        if sg and sg.scene() is not None:
-            sg.scene().clear()
-            sg.scene().setParent(None)
-            sg.setScene(None)
-        self.ui.graphicsViewSpectrogram = None
+        self.second_scene_manager.eliminate()
+        self.second_spectrum_view.eliminate()
+        self.ui.graphicsViewSpectrogram.clear()
+        self.second_waterfall.clear()
 
     def create_connects(self):
         super().create_connects()
@@ -515,11 +573,6 @@ class SpectrumDialogController(SendRecvDialog):
             self.device_settings_widget.ui.spinBoxBasebandGain.editingFinished.emit
         )
 
-    def resizeEvent(self, event: QResizeEvent):
-        sg = self.ui.graphicsViewSpectrogram
-        if sg and sg.sceneRect():
-            sg.fitInView(sg.sceneRect())
-
     def init_device(self):
         self.device = VirtualDevice(
             self.backend_handler,
@@ -529,6 +582,67 @@ class SpectrumDialogController(SendRecvDialog):
             parent=self,
         )
         self._create_device_connects()
+        self.update_dual_option()
+
+    def set_dual_spectrum_visible(self, visible):
+        """Show the secondary plots and channel labels when dual capture is enabled."""
+        self.first_spectrum_label.setVisible(visible)
+        self.second_spectrum_column.setVisible(visible)
+        self.second_waterfall.setVisible(visible)
+        self.first_time_label.setVisible(visible)
+        self.second_time_group.setVisible(visible)
+
+    @staticmethod
+    def plot_column(label, view):
+        """Keep a channel label and its plot in the same layout column."""
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label)
+        layout.addWidget(view, 1)
+        return column
+
+    def on_dual_capture_toggled(self, checked):
+        super().on_dual_capture_toggled(checked)
+        self.set_dual_spectrum_visible(checked)
+
+    def init_second_radio(self):
+        super().init_second_radio()
+        ui = self.second_settings.ui
+        ui.spinBoxFreq.editingFinished.connect(self.clear_second_spectrum)
+        gain_timer = QTimer(self.second_settings)
+        gain_timer.setSingleShot(True)
+        gain_timer.setInterval(250)
+        ui.sliderGain.valueChanged.connect(lambda _: gain_timer.start())
+        gain_timer.timeout.connect(ui.spinBoxGain.editingFinished.emit)
+
+    def set_second_frequency(self, frequency):
+        """Apply a frequency selected from SDR 2's spectrum to SDR 2's controls."""
+        frequency_box = self.second_settings.ui.spinBoxFreq
+        frequency_box.setValue(frequency)
+        frequency_box.editingFinished.emit()
+
+    def clear_second_spectrum(self):
+        """Reset SDR 2's FFT, IQ waveform, and waterfall after a retune or Clear."""
+        self.second_scene_manager.scene.center_freq = self.second_device.frequency
+        self.second_scene_manager.clear_path()
+        self.second_scene_manager.clear_peak()
+        self.second_time_scene.clear()
+        self.second_waterfall.clear()
+
+    @staticmethod
+    def draw_spectrum(device, manager, view):
+        """Plot one receiver's FFT on a frequency axis centered on its own tuning."""
+        x, y = device.spectrum
+        if x is None or y is None:
+            return x, y
+        manager.scene.center_freq = device.frequency
+        manager.scene.frequencies = x
+        manager.plot_data = y
+        manager.init_scene()
+        manager.show_full_scene()
+        view.fitInView(view.sceneRect())
+        return x, y
 
     @pyqtSlot(QWheelEvent)
     def on_graphics_view_wheel_event_triggered(self, event: QWheelEvent):
@@ -550,14 +664,14 @@ class SpectrumDialogController(SendRecvDialog):
     @pyqtSlot()
     def on_start_clicked(self):
         super().on_start_clicked()
-        self.device.start()
+        self.start_receivers()
 
     @pyqtSlot()
     def on_device_started(self):
-        self.ui.graphicsViewSpectrogram.fitInView(
-            self.ui.graphicsViewSpectrogram.scene().sceneRect()
-        )
+        self.ui.graphicsViewSpectrogram.clear()
         super().on_device_started()
+        if self.capture_barrier is not None:
+            self.clear_second_spectrum()
         self.device_settings_widget.ui.spinBoxPort.setEnabled(False)
         self.device_settings_widget.ui.lineEditIP.setEnabled(False)
         self.device_settings_widget.ui.cbDevice.setEnabled(False)
@@ -572,9 +686,11 @@ class SpectrumDialogController(SendRecvDialog):
 
     @pyqtSlot()
     def on_clear_clicked(self):
-        self.__clear_spectrogram()
+        self.ui.graphicsViewSpectrogram.clear()
         self.scene_manager.clear_path()
         self.scene_manager.clear_peak()
+        if self.second_device is not None:
+            self.clear_second_spectrum()
         self._time_scene.clear()
         self._const_scene.clear()
 
