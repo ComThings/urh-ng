@@ -1,3 +1,4 @@
+import locale
 from pathlib import Path
 
 import numpy as np
@@ -5,10 +6,13 @@ from PyQt6.QtCore import Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QFileDialog,
+    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QMessageBox,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -50,6 +54,7 @@ class ReceiveDialog(DualSDRDialog):
         self.init_dual_sdr(project_manager, Mode.receive)
         self.init_dual_waveforms()
         self.pin_capture_buttons()
+        self.init_capture_statistics()
         self.create_connects()
         self.device_settings_widget.update_for_new_device(overwrite_settings=False)
 
@@ -112,12 +117,12 @@ class ReceiveDialog(DualSDRDialog):
         first_settings = QVBoxLayout(self.first_group)
         first_settings.addWidget(self.device_settings_widget)
         grid.addWidget(self.first_group, 0, 0)
+        grid.addWidget(self.graphics_view, 0, 1)
+        grid.addWidget(self.second_group, 1, 0)
         self.second_view = LiveGraphicView(self.waveform_grid)
         self.second_view.setMinimumHeight(180)
         self.second_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.second_scene = LiveSceneManager(np.empty(0, dtype=np.int8), self)
-        grid.addWidget(self.graphics_view, 0, 1)
-        grid.addWidget(self.second_group, 1, 0)
         self.second_view.scene_manager = self.second_scene
         self.second_view.setScene(self.second_scene.scene)
         grid.addWidget(self.second_view, 1, 1)
@@ -138,6 +143,75 @@ class ReceiveDialog(DualSDRDialog):
         self.add_close_button(buttons)
         buttons.addStretch(1)
         self.ui.verticalLayout.insertLayout(0, buttons)
+
+    def init_capture_statistics(self):
+        """Place matching statistics and a dedicated log in each SDR panel."""
+        fields = (
+            (self.ui.lSamplesCapturedText, self.ui.lSamplesCaptured),
+            (self.ui.lReceiveBufferFullText, self.ui.labelReceiveBufferFull),
+            (self.ui.lSignalSizeText, self.ui.lSignalSize),
+            (self.ui.lTimeText, self.ui.lTime),
+        )
+        self.first_statistics = tuple(value for _, value in fields)
+        self.second_statistics = tuple(QLabel() for _ in fields)
+        self.second_device_log = QTextEdit(self.second_group)
+        self.second_device_log.setReadOnly(True)
+        for group, values, log in (
+            (self.first_group, self.first_statistics, self.ui.txtEditErrors),
+            (self.second_group, self.second_statistics, self.second_device_log),
+        ):
+            form = QFormLayout()
+            for (caption, primary_value), value in zip(fields, values):
+                value.setFont(primary_value.font())
+                value.setAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
+                value.setMinimumWidth(value.fontMetrics().horizontalAdvance("0000.00M"))
+                form.addRow(caption.text(), value)
+            row = QHBoxLayout()
+            row.addLayout(form)
+            log.setFont(self.ui.txtEditErrors.font())
+            log.setPlaceholderText(self.tr("Device log"))
+            # SDR 2 starts hidden, so its form can report a zero-height size hint.
+            log.setFixedHeight(4 * log.fontMetrics().lineSpacing() + 12)
+            row.addWidget(log, 1)
+            group.layout().addLayout(row)
+            # Keep excess waveform height below the settings instead of between rows.
+            group.layout().addStretch(1)
+        self.ui.groupBox.hide()
+        self.show_capture_statistics(None, self.second_statistics)
+
+    def device_log_view(self, device):
+        if self.second_device is not None and device is self.second_device:
+            return self.second_device_log
+        return super().device_log_view(device)
+
+    def clear_device_logs(self):
+        super().clear_device_logs()
+        self.second_device_log.clear()
+
+    @staticmethod
+    def show_capture_statistics(device, labels):
+        """Display counts, buffer usage, payload size, and duration for one stream."""
+        count = device.current_index if device is not None else 0
+        data = device.data if count else None
+        rate = device.sample_rate if count else 0
+        buffer_percent = (
+            int(100 * count / len(data)) if data is not None and len(data) else 0
+        )
+        size = 2 * np.dtype(device.data_type).itemsize * count if count else 0
+        values = (
+            Formatter.big_value_with_suffix(count, decimals=1),
+            "{}%".format(buffer_percent),
+            locale.format_string("%.2f", size / (1024**2)),
+            locale.format_string("%.2f", count / rate if rate else 0),
+        )
+        for label, value in zip(labels, values):
+            label.setText(value)
+
+    def update_capture_statistics(self):
+        self.show_capture_statistics(self.device, self.first_statistics)
+        self.show_capture_statistics(self.second_device, self.second_statistics)
 
     def on_dual_capture_toggled(self, checked):
         """Show the second row without moving the primary settings or waveform."""
@@ -232,6 +306,7 @@ class ReceiveDialog(DualSDRDialog):
 
     @pyqtSlot()
     def on_clear_clicked(self):
+        self.clear_device_logs()
         self.scene_manager.clear_path()
         self.second_scene.clear_path()
         self.second_scene.end = 0
@@ -240,6 +315,7 @@ class ReceiveDialog(DualSDRDialog):
         self.pair_recording = None
         self.already_saved = True
         self.reset()
+        self.update_capture_statistics()
 
     @staticmethod
     def recording_name(dev, timestamp):

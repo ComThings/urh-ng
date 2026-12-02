@@ -88,7 +88,7 @@ class DualSDRDialog(SendRecvDialog):
             widget.device_list_fetched.connect(self.populate_other_radio_list)
             widget.device_list_refresh_changed.connect(self.update_dual_refresh_indicators)
             self.second_settings = widget
-            self.second_group.layout().addWidget(widget)
+            self.second_group.layout().insertWidget(0, widget)
             widget.update_for_new_device(overwrite_settings=False)
 
         self.update_dual_refresh_indicators()
@@ -182,6 +182,9 @@ class DualSDRDialog(SendRecvDialog):
             self.capture_barrier.abort()
             self.capture_barrier = None
             self.second_device.stop("Stopping dual SDR capture")
+            self.append_device_messages(
+                self.second_device, self.second_device.read_messages()
+            )
 
     def on_stop_clicked(self):
         if self.capture_barrier is not None:
@@ -225,18 +228,32 @@ class DualSDRDialog(SendRecvDialog):
         """Report secondary messages and stop both receivers when either worker exits."""
         updated = super().update_view()
         if self.capture_barrier is not None:
-            messages = self.second_device.read_messages()
-            if messages:
-                self.ui.txtEditErrors.append(self.tr("SDR 2") + "\n" + messages.strip())
+            self.append_device_messages(
+                self.second_device, self.second_device.read_messages()
+            )
             if not (
                 self.second_device.native_receive_active and self.device.native_receive_active
             ):
-                self.ui.txtEditErrors.append(
-                    self.tr("One RTL-SDR stopped. Stopping both radios.")
-                )
+                message = self.tr("One RTL-SDR stopped. Stopping both radios.")
+                self.append_device_messages(self.device, message)
+                if self.device_log_view(self.device) is not self.device_log_view(
+                    self.second_device
+                ):
+                    self.append_device_messages(self.second_device, message)
                 self.on_stop_clicked()
                 return False
         return updated
+
+    def device_log_prefix(self, device):
+        """Label each message with its SDR slot and native RTL-SDR device index."""
+        slot = self.tr("SDR 2") if device is self.second_device else self.tr("SDR 1")
+        if (
+            device.backend_is_native
+            and device.name == "RTL-SDR"
+            and device.device_number >= 0
+        ):
+            slot += " (#{})".format(device.device_number)
+        return "[{}] ".format(slot)
 
     def closeEvent(self, event):
         if self.capture_barrier is not None:

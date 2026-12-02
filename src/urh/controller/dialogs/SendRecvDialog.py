@@ -2,7 +2,7 @@ import locale
 import time
 
 from PyQt6.QtCore import pyqtSlot, QTimer, pyqtSignal, Qt
-from PyQt6.QtGui import QCloseEvent, QTransform
+from PyQt6.QtGui import QCloseEvent, QTextCursor, QTransform
 from PyQt6.QtWidgets import QDialog, QGraphicsView
 
 from urh import settings
@@ -211,7 +211,7 @@ class SendRecvDialog(QDialog):
 
     @pyqtSlot()
     def on_device_started(self):
-        self.ui.txtEditErrors.clear()
+        self.clear_device_logs()
         if self.graphics_view is not None:
             self.graphics_view.capturing_data = True
         self.ui.btnSave.setEnabled(False)
@@ -255,14 +255,39 @@ class SendRecvDialog(QDialog):
             self._restart_device_thread()
 
     def update_view(self):
-        txt = self.ui.txtEditErrors.toPlainText()
         new_messages = self.device.read_messages()
-
         self.__parse_error_messages(new_messages)
+        self.append_device_messages(self.device, new_messages)
+        self.update_capture_statistics()
+        return self.device.current_index > 0
 
-        if len(new_messages) > 1:
-            self.ui.txtEditErrors.setPlainText(txt + new_messages)
+    def device_log_prefix(self, device):
+        return ""
 
+    def device_log_view(self, device):
+        """Return the text view that receives messages for this device."""
+        return self.ui.txtEditErrors
+
+    def clear_device_logs(self):
+        self.ui.txtEditErrors.clear()
+
+    def append_device_messages(self, device, messages):
+        """Append plain-text device output without rebuilding the log."""
+        lines = messages.strip().splitlines()
+        if lines:
+            prefix = self.device_log_prefix(device)
+            log = self.device_log_view(device)
+            scrollbar = log.verticalScrollBar()
+            follow_tail = scrollbar.value() == scrollbar.maximum()
+            cursor = log.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            if not log.document().isEmpty():
+                cursor.insertBlock()
+            cursor.insertText("\n".join(prefix + line for line in lines))
+            if follow_tail:
+                scrollbar.setValue(scrollbar.maximum())
+
+    def update_capture_statistics(self):
         self.ui.lSamplesCaptured.setText(
             Formatter.big_value_with_suffix(self.device.current_index, decimals=1)
         )
@@ -281,11 +306,6 @@ class SendRecvDialog(QDialog):
                     int(100 * self.device.current_index / len(self.device.data))
                 )
             )
-
-        if self.device.current_index == 0:
-            return False
-
-        return True
 
     def _restart_device_thread(self):
         self.device.stop("Restarting with new port")
