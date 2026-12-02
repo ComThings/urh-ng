@@ -1,4 +1,4 @@
-from PyQt6.QtCore import QPoint, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QPoint, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import QWidget, QSizePolicy, QCheckBox, QMessageBox
 from PyQt6.QtGui import QUndoStack
 
@@ -41,6 +41,18 @@ class SignalTabController(QWidget):
         super().__init__(parent)
         self.ui = Ui_Interpretation()
         self.ui.setupUi(self)
+
+        self.link_signal_views = QCheckBox(self.tr("Link signal zoom and scrolling"), self)
+        self.link_signal_views.setToolTip(
+            self.tr("Show the same time range in all open signals.")
+        )
+        self.ui.verticalLayout.insertWidget(0, self.link_signal_views)
+        # A zoom can emit several scrollbar changes before settling on its anchor.
+        self.view_sync_timer = QTimer(self)
+        self.view_sync_timer.setSingleShot(True)
+        self.view_sync_timer.timeout.connect(self.sync_signal_views)
+        self.pending_view_sync = None
+        self.syncing_views = False
 
         util.set_splitter_stylesheet(self.ui.splitter)
 
@@ -132,6 +144,82 @@ class SignalTabController(QWidget):
         signal_frame.frame_dropped.connect(self.frame_dropped)
         signal_frame.files_dropped.connect(self.on_files_dropped)
         signal_frame.closed.connect(self.close_frame)
+        if signal_frame.signal is not None:
+            for view in (signal_frame.ui.gvSignal, signal_frame.ui.gvSpectrogram):
+                def queue_sync(_, frame=signal_frame, source=view):
+                    self.queue_signal_view_sync(frame, source)
+
+                view.zoomed.connect(queue_sync)
+                view.horizontalScrollBar().valueChanged.connect(queue_sync)
+
+    @staticmethod
+    def active_signal_view(frame):
+        """Return the waveform or spectrogram currently shown for a signal."""
+        page = frame.ui.stackedWidget.currentWidget()
+        if page is frame.ui.pageSignal:
+            return frame.ui.gvSignal
+        if page is frame.ui.pageSpectrogram:
+            return frame.ui.gvSpectrogram
+        return None
+
+    @staticmethod
+    def scene_units_per_second(frame, view):
+        """Convert elapsed time to samples in a waveform or bins in a spectrogram."""
+        rate = frame.signal.sample_rate
+        if view is frame.ui.gvSpectrogram:
+            rate /= view.scene_manager.spectrogram.hop_size
+        return rate
+
+    def queue_signal_view_sync(self, frame, view):
+        """Read the final viewport after Qt moves the zoom anchor and scrollbars."""
+        if (
+            self.link_signal_views.isChecked()
+            and not self.syncing_views
+            and view is self.active_signal_view(frame)
+        ):
+            self.pending_view_sync = (frame, view)
+            self.view_sync_timer.start(0)
+
+    def sync_signal_views(self):
+        """Copy the visible time window while keeping each view's vertical scale."""
+        source, source_view = self.pending_view_sync
+        self.pending_view_sync = None
+        if (
+            not self.link_signal_views.isChecked()
+            or source not in self.signal_frames
+            or source_view is not self.active_signal_view(source)
+        ):
+            return
+        source_rate = self.scene_units_per_second(source, source_view)
+        visible = source_view.view_rect()
+        if source_rate <= 0 or visible.width() <= 0:
+            return
+        self.syncing_views = True
+        try:
+            # Applying the viewport to a peer emits the same signals as user
+            # navigation. Keep those signals from scheduling another update.
+            for frame in self.signal_frames:
+                if frame is source or frame.signal is None:
+                    continue
+                view = self.active_signal_view(frame)
+                if view is None or view.sceneRect().width() <= 0:
+                    continue
+                ratio = self.scene_units_per_second(frame, view) / source_rate
+                target = view.view_rect()
+                # Show the entire recording when the requested window exceeds
+                # the length of a shorter peer.
+                width = min(ratio * visible.width(), view.sceneRect().width())
+                if width <= 0 or target.width() <= 0:
+                    continue
+                left = view.sceneRect().left() + ratio * (
+                    visible.left() - source_view.sceneRect().left()
+                )
+                factor = target.width() / width
+                view.scale(factor, 1)
+                view.centerOn(left + width / 2, target.center().y())
+                view.zoomed.emit(factor)
+        finally:
+            self.syncing_views = False
 
     def set_frame_numbers(self):
         for i, f in enumerate(self.signal_frames):
