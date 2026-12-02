@@ -109,17 +109,24 @@ class ReceiveDialog(DualSDRDialog):
         grid.setColumnStretch(1, 2)
 
         self.first_group = QGroupBox(self.tr("SDR 1"), self.waveform_grid)
-        QVBoxLayout(self.first_group)
+        first_settings = QVBoxLayout(self.first_group)
+        first_settings.addWidget(self.device_settings_widget)
         grid.addWidget(self.first_group, 0, 0)
         self.second_view = LiveGraphicView(self.waveform_grid)
         self.second_view.setMinimumHeight(180)
         self.second_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.second_scene = LiveSceneManager(np.empty(0, dtype=np.int8), self)
+        grid.addWidget(self.graphics_view, 0, 1)
+        grid.addWidget(self.second_group, 1, 0)
         self.second_view.scene_manager = self.second_scene
         self.second_view.setScene(self.second_scene.scene)
         grid.addWidget(self.second_view, 1, 1)
-        self.waveform_grid.hide()
-        self.ui.scrollAreaWidgetContents_2.layout().insertWidget(3, self.waveform_grid)
+        self.second_view.hide()
+
+        # Keep the checkbox above the settings and use the same grid in both modes.
+        self.ui.scrollAreaWidgetContents_2.layout().insertWidget(1, self.waveform_grid, 1)
+        self.ui.stackedWidget.hide()
+        self.ui.layoutWidget.setMaximumWidth(self.ui.layoutWidget.sizeHint().width())
 
     def pin_capture_buttons(self):
         """Keep the capture buttons outside the settings and waveform scroll area."""
@@ -133,33 +140,9 @@ class ReceiveDialog(DualSDRDialog):
         self.ui.verticalLayout.insertLayout(0, buttons)
 
     def on_dual_capture_toggled(self, checked):
-        """Move the existing settings and primary plot between the two layouts."""
+        """Show the second row without moving the primary settings or waveform."""
         super().on_dual_capture_toggled(checked)
-        left = self.ui.scrollAreaWidgetContents_2.layout()
-        if checked:
-            self.single_splitter_sizes = self.ui.splitter.sizes()
-            self.single_plot_pane_width = self.ui.layoutWidget.maximumWidth()
-            # Use one scroll area for each settings/plot row so their positions
-            # stay aligned while scrolling the two radios.
-            self.first_group.layout().addWidget(self.device_settings_widget)
-            grid = self.waveform_grid.layout()
-            grid.addWidget(self.second_group, 1, 0)
-            grid.addWidget(self.graphics_view, 0, 1)
-            left.insertWidget(1, self.waveform_grid)
-            self.waveform_grid.show()
-            self.ui.stackedWidget.hide()
-            self.ui.layoutWidget.setMaximumWidth(self.ui.layoutWidget.sizeHint().width())
-        else:
-            left.insertWidget(0, self.device_settings_widget)
-            left.insertWidget(2, self.second_group)
-            self.ui.page_receive.layout().addWidget(self.graphics_view)
-            self.waveform_grid.hide()
-            self.ui.stackedWidget.show()
-            self.ui.layoutWidget.setMaximumWidth(self.single_plot_pane_width)
-            self.ui.splitter.setSizes(self.single_splitter_sizes)
-        self.device_settings_widget.show()
-        self.graphics_view.show()
-        self.second_group.setVisible(checked)
+        self.second_view.setVisible(checked)
 
     def on_slider_y_scale_value_changed(self, new_value):
         self.second_view.scale(1, new_value / self.current_y_slider_value)
