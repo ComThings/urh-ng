@@ -1045,9 +1045,12 @@ class SignalFrame(QFrame):
         self.show_protocol(old_view=old_view)
 
     @pyqtSlot(float)
-    def set_center(self, th):
-        self.ui.spinBoxCenterOffset.setValue(th)
-        self.ui.spinBoxCenterOffset.editingFinished.emit()
+    def set_center(self, center):
+        """Commit a graph drag through the same RF edit path as the spin box."""
+        self.ui.spinBoxCenterOffset.setValue(center)
+        self.on_spinbox_center_editing_finished()
+        # The spin box can round or clamp a drag without changing the model.
+        self.ui.gvSignal.y_sep = -self.signal.center
 
     def set_roi_from_protocol_analysis(
         self, start_message, start_pos, end_message, end_pos, view_type

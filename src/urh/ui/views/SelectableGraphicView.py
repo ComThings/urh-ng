@@ -112,9 +112,12 @@ class SelectableGraphicView(QGraphicsView):
 
         cursor = self.cursor().shape()
         has_shift_modifier = event.modifiers() == Qt.Modifier.SHIFT
+        # A click can reach the separator before a hover event updates the cursor.
+        on_separator = self.is_pos_in_separea(self.mapToScene(event.pos()))
         is_in_shift_mode = (
             (has_shift_modifier and self.hold_shift_to_drag)
             or (not has_shift_modifier and not self.hold_shift_to_drag)
+            and not on_separator
             and cursor != Qt.CursorShape.SplitHCursor
             and cursor != Qt.CursorShape.SplitVCursor
         )
@@ -123,7 +126,7 @@ class SelectableGraphicView(QGraphicsView):
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.grab_start = event.pos()
         elif event.buttons() == Qt.MouseButton.LeftButton:
-            if self.is_pos_in_separea(self.mapToScene(event.pos())):
+            if on_separator:
                 self.separation_area_moving = True
                 self.setCursor(Qt.CursorShape.SplitVCursor)
 
