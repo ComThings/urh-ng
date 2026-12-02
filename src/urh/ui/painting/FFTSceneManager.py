@@ -25,12 +25,17 @@ class FFTSceneManager(SceneManager):
     ):
         start = int(x1) if x1 > 0 else 0
         end = int(x2) if x2 < self.num_samples else self.num_samples
-        paths = path_creator.create_path(np.log10(self.plot_data), start, end)
+        # Floor empty FFT bins at the plot's lower limit before taking the logarithm.
+        paths = path_creator.create_path(
+            np.log10(np.maximum(self.plot_data, 1e-5)), start, end
+        )
         self.set_path(paths, colors=None)
 
         try:
             if len(self.peak) > 0:
-                peak_path = path_creator.create_path(np.log10(self.peak), start, end)[0]
+                peak_path = path_creator.create_path(
+                    np.log10(np.maximum(self.peak, 1e-5)), start, end
+                )[0]
                 self.peak_item.setPath(peak_path)
         except RuntimeWarning:
             pass
