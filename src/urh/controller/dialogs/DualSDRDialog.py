@@ -3,7 +3,8 @@
 import multiprocessing
 import time
 
-from PyQt6.QtWidgets import QCheckBox, QGroupBox, QMessageBox, QVBoxLayout
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QCheckBox, QGroupBox, QMessageBox, QToolButton, QVBoxLayout
 
 from urh.controller.dialogs.SendRecvDialog import SendRecvDialog
 from urh.controller.widgets.DeviceSettingsWidget import DeviceSettingsWidget
@@ -12,6 +13,20 @@ from urh.dev.VirtualDevice import VirtualDevice
 
 class DualSDRDialog(SendRecvDialog):
     """Manage a second native RTL-SDR alongside the dialog's primary receiver."""
+
+    def add_close_button(self, layout):
+        """Insert a matching Close control after Clear in the dialog toolbar."""
+        clear = self.ui.btnClear
+        self.close_button = QToolButton(self)
+        self.close_button.setText(self.tr("Close"))
+        self.close_button.setIcon(QIcon.fromTheme("window-close"))
+        self.close_button.setIconSize(clear.iconSize())
+        self.close_button.setToolButtonStyle(clear.toolButtonStyle())
+        self.close_button.setMinimumSize(clear.minimumSize())
+        # Use the normal close event to stop receivers and handle unsaved captures.
+        self.close_button.clicked.connect(self.close)
+        layout.insertWidget(layout.indexOf(clear) + 1, self.close_button)
+        self.setTabOrder(clear, self.close_button)
 
     def init_dual_sdr(self, project_manager, mode):
         """Insert the dual-capture controls and defer creating SDR 2 until enabled."""

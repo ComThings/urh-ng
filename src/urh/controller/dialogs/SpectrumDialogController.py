@@ -109,6 +109,7 @@ class SpectrumDialogController(DualSDRDialog):
         self.ui.btnStart.setToolTip(self.tr("Start"))
         self.ui.btnStop.setToolTip(self.tr("Stop"))
 
+        self.add_close_button(self.ui.horizontalLayout)
         self.scene_manager = FFTSceneManager(
             parent=self, graphic_view=self.graphics_view
         )

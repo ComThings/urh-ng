@@ -9,7 +9,6 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QMessageBox,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -129,15 +128,7 @@ class ReceiveDialog(DualSDRDialog):
         # the same capture lifecycle in either layout.
         for button in (self.ui.btnStart, self.ui.btnStop, self.ui.btnSave, self.ui.btnClear):
             buttons.addWidget(button)
-        self.close_button = QToolButton(self)
-        self.close_button.setText(self.tr("Close"))
-        self.close_button.setIcon(QIcon.fromTheme("window-close"))
-        self.close_button.setIconSize(self.ui.btnClear.iconSize())
-        self.close_button.setToolButtonStyle(self.ui.btnClear.toolButtonStyle())
-        self.close_button.setMinimumSize(self.ui.btnClear.minimumSize())
-        # Use the normal close event so active and unsaved captures are handled.
-        self.close_button.clicked.connect(self.close)
-        buttons.addWidget(self.close_button)
+        self.add_close_button(buttons)
         buttons.addStretch(1)
         self.ui.verticalLayout.insertLayout(0, buttons)
 
