@@ -73,6 +73,18 @@
   - CI Windows release built with the local build scripts (HydraSDR support,
     portable zip), macOS image named URH-NG
 
+## URH-NG 0.0.5
+
+- **Djamil Elaidi** -- ComThings (PandwaRF)
+  - Organization: [ComThings](https://www.comthings.com)
+
+  Contributions:
+  - Dual RTL-SDR support in Record Signal and Spectrum Analyzer
+  - Per-SDR capture statistics and logs, paired IQ export, and shared device
+    discovery in dual mode
+  - Linked zoom, scrolling, and RF parameter editing in Interpretation
+  - Spectrum Analyzer amplitude scaling and Interpretation Center drag fixes
+
 ## Data Sources
 
 - **[rtl_433](https://github.com/merbanan/rtl_433)** -- 293 protocol signatures for sensors, weather stations, TPMS, meters

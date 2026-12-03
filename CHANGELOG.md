@@ -2,6 +2,49 @@
 
 All notable changes to URH-NG are documented here.
 
+## [0.0.5]
+
+### Added
+
+- Record Signal and Spectrum Analyzer can run two native RTL-SDR receivers
+  with independent device selections, tuning, and sample rates. A shared
+  software start coordinates the two workers. Independent clocks can still
+  cause a first-sample offset and drift.
+- Record Signal shows a live waveform, capture statistics, and a dedicated
+  device log for each SDR. Saving a dual capture writes two IQ files using the
+  usual URH naming and adds a suffix if names collide.
+- Spectrum Analyzer shows separate FFT traces, waterfalls, IQ waveforms, and
+  constellation plots on a shared two-column grid. Both receivers write to
+  one device log, with messages labeled by SDR.
+- Interpretation can link horizontal zoom and scrolling across open signals.
+  The linked views use elapsed time, so waveforms and spectrograms can follow
+  one another across different sample rates.
+- Interpretation can link RF parameter edits and auto-detected values across
+  open signals. Undo restores each signal's previous values in one step.
+- Device Identifier refresh shows a spinner while hardware is being scanned.
+  In dual mode, either Refresh button animates both indicators and can fill the
+  other receiver's empty selector with a different dongle.
+
+### Changed
+
+- Record Signal and Spectrum Analyzer place **Dual SDR capture** above the
+  bordered SDR 1 settings panel and add **Close** after **Clear**.
+- Record Signal keeps its capture buttons in place when dual mode is toggled.
+  Single capture keeps the settings and statistics compact, and **Clear**
+  empties the capture logs.
+- Spectrum Analyzer places the shared device log beside **Close**.
+
+### Fixed
+
+- Spectrum Analyzer preserves **Y-Scale** on both FFT plots during live
+  redraws. FFT bins with zero energy stay within the plot's display range.
+- Interpretation accepts a drag on the Center line even when the mouse
+  starts on the line before the hover cursor updates.
+
+### Chores
+
+- Bumped version to `0.0.5`.
+
 ## [0.0.4] - Kaiju Edition - 2026-12-01
 
 ### Added
