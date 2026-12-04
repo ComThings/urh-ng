@@ -1,3 +1,9 @@
 # Batch files need CRLF line endings (labels and goto break with LF)
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Shell scripts, desktop entries and Dockerfiles need LF line endings, also on checkouts
+# made with core.autocrlf=true (bash fails on CR: "$'\r': command not found")
+*.sh text eol=lf
+*.desktop text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
