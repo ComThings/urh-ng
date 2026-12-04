@@ -201,6 +201,39 @@ Packages need the glibc of the build machine or newer. A build on Kali rolling o
 To build packages for older distributions, other architectures and container builds, see
 [BUILD_LINUX.md](data/linux/BUILD_LINUX.md).
 
+#### Run from source
+
+To run URH-NG straight from a clone, without building any package:
+
+```bash
+git clone https://github.com/PentHertz/urh-ng.git
+cd urh-ng
+data/linux/install_deps.sh --sdr        # once (sudo): compiler, Python headers, Qt runtime, SDR -dev packages
+data/linux/build_linux.sh --none        # creates .venv and compiles the C++ extensions, no packaging
+./run_dev.sh                            # starts the GUI
+```
+
+`./run_dev.sh` runs `src/urh/main.py` with the `.venv` Python and `PYTHONPATH=src`. Arguments are passed on to URH-NG.
+
+| Task | Command |
+|------|---------|
+| Command line interface | `URH_CLI=1 ./run_dev.sh --help` |
+| Print the version | `./run_dev.sh --version` |
+| After editing Python files | nothing to rebuild, run `./run_dev.sh` again |
+| After editing a `.pyx`/`.pxd`, or installing a new SDR `-dev` package | `.venv/bin/python src/urh/cythonext/build.py`, or rerun `data/linux/build_linux.sh --none` |
+| After editing a Qt Designer file in `data/ui/` | install `pyqt6-dev-tools` (provides `/usr/bin/pyuic6`). On start, `src/urh/ui/ui_*.py` is regenerated from every `.ui` file newer than it |
+| Check which native SDR backends were built | `PYTHONPATH=src .venv/bin/python data/check_native_backends.py` |
+| Run the tests | `.venv/bin/python -m pytest tests` (prefix with `xvfb-run -a` without a display) |
+| Start over | `data/linux/build_linux.sh --clean --none` |
+
+Without the scripts, any Python 3.9+ venv with a C++ compiler works. The extensions are compiled on the first start:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r data/requirements.txt
+PYTHONPATH=src .venv/bin/python src/urh/main.py
+```
+
 #### With pip
 
 ```bash
