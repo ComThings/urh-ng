@@ -63,15 +63,32 @@ See [SUPPORTED_PROTOCOLS.md](SUPPORTED_PROTOCOLS.md) for the full list.
 
 See [CRYPTO_TOOLKIT.md](CRYPTO_TOOLKIT.md) for full details.
 
+### Dual SDR Capture
+
+**Record Signal** and **Spectrum Analyzer** can run two native RTL-SDR receivers side by side, each with its own device, frequency, sample rate and gain. Check **Dual SDR capture** and select a different dongle for SDR 2.
+
+- **Spectrum Analyzer:** FFT trace, waterfall, IQ waveform and constellation for each SDR, with one device log labeled by SDR
+- **Record Signal:** live waveform, capture statistics and device log for each SDR. Saving writes one IQ file per SDR
+
+A shared software start launches both receivers together. The dongles have independent clocks, so the captures can still have a small first-sample offset and drift apart over time.
+
+![Spectrum Analyzer with two RTL-SDRs at 433.92 MHz and 868.2 MHz](data/assets/spectrum-analyzer-dual-sdr.png)
+
+![Record Signal capturing the same remote with two RTL-SDRs](data/assets/record-signal-dual-sdr.png)
+
 ### Kaiju Rolling Code Analysis
 
 The **Kaiju plugin** sends demodulated messages to [Kaiju](https://rolling.pandwarf.com), the rolling code analyzer of PandwaRF, and shows the decoded remote: type, brand, model, picture, serial number, sync counter, button, cipher, and more.
+
+![Kaiju panel showing a decoded gate opener remote in the Analysis tab](data/assets/kaiju-analysis-result.png)
 
 **Setup**
 
 1. Enable the plugin in **Edit -> Options -> Plugins -> Kaiju** (disabled by default)
 2. Paste your **API token** in the plugin settings. Get it in Kaiju: profile dropdown -> **My Profile** -> **API token**. API access depends on your Kaiju license plan
 3. Click **Test connection** to check the token (no analysis quota is used)
+
+<img src="data/assets/kaiju-plugin-settings.png" alt="Kaiju plugin settings in Edit -> Options -> Plugins" width="500">
 
 **Usage**
 
@@ -105,6 +122,7 @@ The **Kaiju plugin** sends demodulated messages to [Kaiju](https://rolling.pandw
 - Multi-device support for HydraSDR and Harogic
 - Flipper Zero SubGHz plugin
 - Kaiju rolling code analysis plugin ([details](#kaiju-rolling-code-analysis))
+- Dual RTL-SDR capture in Record Signal and Spectrum Analyzer ([details](#dual-sdr-capture))
 - Build scripts and CI workflows for Linux (AppImage, `.deb`, `.rpm`, portable), Windows (installer, portable) and macOS (DMG)
 - Contributing guide for adding protocols, crypto, and decoders ([CONTRIBUTING_DECODERS.md](CONTRIBUTING_DECODERS.md))
 
