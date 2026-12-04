@@ -150,6 +150,8 @@ class ReceiveDialog(DualSDRDialog):
             (self.second_group, self.second_statistics, self.second_device_log),
         ):
             form = QFormLayout()
+            # The log beside the form grows, so keep the statistics at the top.
+            form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             for (caption, primary_value), value in zip(fields, values):
                 value.setFont(primary_value.font())
                 value.setAlignment(
@@ -162,11 +164,10 @@ class ReceiveDialog(DualSDRDialog):
             log.setFont(self.ui.txtEditErrors.font())
             log.setPlaceholderText(self.tr("Device log"))
             # SDR 2 starts hidden, so its form can report a zero-height size hint.
-            log.setFixedHeight(4 * log.fontMetrics().lineSpacing() + 12)
+            log.setMinimumHeight(4 * log.fontMetrics().lineSpacing() + 12)
             row.addWidget(log, 1)
-            group.layout().addLayout(row)
-            # Keep excess waveform height below the settings instead of between rows.
-            group.layout().addStretch(1)
+            # Give the excess panel height to the log instead of empty space.
+            group.layout().addLayout(row, 1)
         self.ui.groupBox.hide()
         self.show_capture_statistics(None, self.second_statistics)
 
