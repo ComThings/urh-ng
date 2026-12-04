@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=URH-NG
+GenericName=Universal Radio Hacker
+Comment=Investigate wireless protocols like a boss
+Exec=urh-ng
+Icon=urh-ng
+Terminal=false
+Categories=Network;HamRadio;
+Keywords=SDR;radio;RF;protocol;demodulation;
+StartupWMClass=urh
