@@ -2,7 +2,7 @@
 
 All notable changes to URH-NG are documented here.
 
-## [Unreleased]
+## [0.0.6]
 
 ### Added
 
@@ -28,11 +28,22 @@ All notable changes to URH-NG are documented here.
   the packaged SDR backends.
 - Shell scripts, desktop entries and Dockerfiles always check out with LF line
   endings.
+- Spectrum Analyzer places **Start**, **Stop**, **Clear**, and **Close** above
+  **Dual SDR capture**, like Record Signal. The device log follows the last
+  SDR panel and fills the remaining height.
+- Record Signal device logs grow with their SDR panel. With one SDR, the log
+  fills the panel. With two SDRs, each log uses the free space in its own panel.
 
 ### Fixed
 
 - `data/manylinux.Dockerfile` is valid again: a missing line continuation
   after the HydraSDR clone broke the image build.
+- Spectrum Analyzer no longer raises a `TypeError` when it is resized, or when
+  **Dual SDR capture** is enabled, before the first spectrum is received.
+
+### Chores
+
+- Bumped version to `0.0.6`.
 
 ## [0.0.5]
 

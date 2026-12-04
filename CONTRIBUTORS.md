@@ -85,6 +85,20 @@
   - Linked zoom, scrolling, and RF parameter editing in Interpretation
   - Spectrum Analyzer amplitude scaling and Interpretation Center drag fixes
 
+## URH-NG 0.0.6
+
+- **Djamil Elaidi** -- ComThings (PandwaRF)
+  - Organization: [ComThings](https://www.comthings.com)
+
+  Contributions:
+  - Spectrum Analyzer button row and full-height device log
+  - Resizable device logs in Record Signal
+  - Spectrum Analyzer fix for redraws before the first spectrum
+  - Linux build scripts (portable archive, AppImage, deb, rpm, wheel, sdist)
+    and run_dev.sh, with CI packages for x86_64 and arm64
+  - macOS build script (URH-NG.app, DMG, wheel) used by CI
+  - Docker image built from this source tree and manylinux Dockerfile fix
+
 ## Data Sources
 
 - **[rtl_433](https://github.com/merbanan/rtl_433)** -- 293 protocol signatures for sensors, weather stations, TPMS, meters
