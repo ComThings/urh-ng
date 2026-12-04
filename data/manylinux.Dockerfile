@@ -32,7 +32,7 @@ RUN export AIRSPY_VERSION="1.0.9" \
  && make -j$(nproc) -C /tmp/build_blade \
  && make -C /tmp/build_blade install \
   # HydraSDR
- && git clone https://github.com/hydrasdr/rfone_host.git /tmp/rfone_host
+ && git clone https://github.com/hydrasdr/rfone_host.git /tmp/rfone_host \
  && cmake3 -Wno-dev -S /tmp/rfone_host -B /tmp/build_rfone_host \
  && make -j$(nproc) -C /tmp/build_rfone_host \
  && make -C /tmp/build_rfone_host install \
