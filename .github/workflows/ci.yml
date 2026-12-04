@@ -163,15 +163,13 @@ jobs:
 
       - name: Build DMG
         if: startsWith(matrix.os, 'macos')
+        # build_macos.sh reuses an existing .venv, so it runs on the Python set up above.
+        # It freezes pyinstaller/URH-NG.app, smoke-tests it and builds dist/URH-NG-<version>-macos-<arch>.dmg
+        # (the wheel comes from the bdist_wheel step above).
         run: |
-          cp data/pyinstaller_macos.spec urh.spec
-          pyinstaller --clean --distpath ./pyinstaller --workpath ./urh_build urh.spec
-          mkdir -p dist
-          cat pyinstaller/main.app/Contents/Info.plist
-          hdiutil create -volname URH-NG \
-                         -srcfolder pyinstaller/main.app \
-                         -ov -format UDZO \
-                         dist/URH-NG-"$(python src/urh/version.py)".dmg
+          python -m venv .venv
+          bash data/macos/build_macos.sh --no-wheel
+          cat pyinstaller/URH-NG.app/Contents/Info.plist
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

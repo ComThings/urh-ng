@@ -1,7 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
+# macOS app bundle of URH-NG. Run from the repository root (data/macos/build_macos.sh does):
+#     cp data/pyinstaller_macos.spec urh.spec
+#     pyinstaller --clean --noconfirm --distpath ./pyinstaller --workpath ./urh_build urh.spec
+# Produces pyinstaller/URH-NG.app
 
 
 block_cipher = None
+
+with open('src/urh/version.py') as version_file:
+    _version_globals = {}
+    exec(version_file.read(), _version_globals)
+VERSION = _version_globals['VERSION']
 
 
 a = Analysis(['src/urh/main.py'],
@@ -24,11 +33,11 @@ exe = EXE(pyz,
           a.scripts,
           [],
           exclude_binaries=True,
-          name='main',
+          name='urh',
           debug=False,
           bootloader_ignore_signals=False,
           strip=False,
-          upx=True,
+          upx=False,
           console=False,
           disable_windowed_traceback=False,
           target_arch=None,
@@ -39,16 +48,20 @@ coll = COLLECT(exe,
                a.zipfiles,
                a.datas,
                strip=False,
-               upx=True,
+               upx=False,
                upx_exclude=[],
-               name='main')
+               name='urh')
 app = BUNDLE(coll,
-             name='main.app',
+             name='URH-NG.app',
              icon='./data/icons/appicon.icns',
-             bundle_identifier=None,
+             bundle_identifier='com.penthertz.urh-ng',
+             version=VERSION,
              info_plist={
             'NSRequiresAquaSystemAppearance': True,
             'NSMicrophoneUsageDescription': 'URH needs access to your microphone to capture signals via Soundcard.',
-            'CFBundleDisplayName': 'URH',
-            'CFBundleName': 'URH'
+            'NSHighResolutionCapable': True,
+            'CFBundleDisplayName': 'URH-NG',
+            'CFBundleName': 'URH-NG',
+            'CFBundleShortVersionString': VERSION,
+            'CFBundleVersion': VERSION
             },)
