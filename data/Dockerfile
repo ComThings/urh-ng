@@ -1,40 +1,37 @@
-FROM ubuntu:18.04
+# URH-NG in a container, built from this source tree with every packaged SDR backend.
+#
+# Build (from the repository root):
+#     docker build -t urh-ng -f data/Dockerfile .
+# Run with the host X server and USB SDRs:
+#     xhost +local:docker
+#     docker run --rm -it -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix \
+#         -v "$HOME/urh-data:/data" --device /dev/bus/usb urh-ng
+# Command line interface:
+#     docker run --rm -it --device /dev/bus/usb urh-ng urh_cli --help
+FROM debian:trixie-slim
 
-LABEL maintainer="Johannes.Pohl90@gmail.com"
+ENV DEBIAN_FRONTEND=noninteractive
 
-ENV TZ=Europe/Berlin
+# Compiler + headers stay in the image: URH compiles device extensions on the fly at runtime.
+# The libxcb*/libxkbcommon/libEGL libraries are what the PyQt6 wheel's xcb plugin loads.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        python3 python3-venv python3-dev build-essential pkg-config \
+        libusb-1.0-0-dev librtlsdr-dev libhackrf-dev libairspy-dev libbladerf-dev \
+        liblimesuite-dev libiio-dev libuhd-dev \
+        libgl1 libegl1 libfontconfig1 libdbus-1-3 libxkbcommon-x11-0 \
+        libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+        libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
 
-# Debug QT plugins by exporting QT_DEBUG_PLUGINS=1 before running URH
-# To allow docker to connect to X run xhost +local:docker
+COPY . /tmp/urh-ng
+RUN python3 -m venv /opt/urh-ng \
+ && /opt/urh-ng/bin/pip install --no-cache-dir /tmp/urh-ng \
+ && { /opt/urh-ng/bin/python /tmp/urh-ng/data/check_native_backends.py || true; } \
+ && rm -rf /tmp/urh-ng \
+ && mkdir -p -m 0700 /tmp/runtime-root /data
 
-RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
- && apt-get -qq update \
- && apt-get -qq install software-properties-common \
- && add-apt-repository -y ppa:myriadrf/drivers && apt-get -qq update \
- && apt-get -qq install wget gcc g++ git \
-                       python3 python3-pip python3-pyaudio python3-pyqt5 python3-numpy python3-psutil \
-                       fonts-dejavu-core libgles2-mesa libusb-1.0-0 \
-                       gr-osmosdr \
-                       libhackrf-dev liblimesuite-dev libbladerf-dev librtlsdr-dev libairspy-dev libuhd-dev libiio-dev \
- && python3 -m pip install setuptools cython \
- && mkdir /tmp/sdrplay \
- && wget http://www.sdrplay.com/software/SDRplay_RSP_API-Linux-2.13.1.run -O /tmp/sdrplay/sdrplay.run \
- && cd /tmp/sdrplay && bash sdrplay.run --tar xf \
- && cp mirsdrapi-rsp.h /usr/local/include \
- && cp x86_64/libmirsdrapi-rsp.so.2.13 /usr/lib/x86_64-linux-gnu/ \
- && ln -s /usr/lib/x86_64-linux-gnu/libmirsdrapi-rsp.so.2.13 /usr/lib/x86_64-linux-gnu/libmirsdrapi-rsp.so \
- && rm -rf /tmp/sdrplay \
- \
- && cd /tmp && git clone --depth=1 https://github.com/jopohl/urh \
- && cd /tmp/urh \
- && python3 setup.py install \
- && rm -rf /tmp/urh \
- \
- && apt-get -qq remove wget gcc g++ git ttf-bitstream-vera \
- && apt-get -qq autoremove \
- && dbus-uuidgen > /var/lib/dbus/machine-id \
- && apt-get -qq clean all \
- && mkdir /tmp/runtime-root \
- && chmod 0700 /tmp/runtime-root
-
-CMD XDG_RUNTIME_DIR=/tmp/runtime-root urh
+ENV PATH=/opt/urh-ng/bin:$PATH \
+    XDG_RUNTIME_DIR=/tmp/runtime-root
+WORKDIR /data
+CMD ["urh-ng"]

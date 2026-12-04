@@ -1,0 +1,16 @@
+# Keep host build outputs out of the Docker build context (data/Dockerfile)
+.git
+.venv
+build
+dist
+pyinstaller
+urh_build
+urh_cli_build
+urh_debug_build
+**/__pycache__
+**/*.so
+**/*.pyd
+src/urh/cythonext/*.cpp
+src/urh/dev/native/lib/*.cpp
+src/urh/dev/native/lib/*.c
+src/urh/dev/native/lib/shared
