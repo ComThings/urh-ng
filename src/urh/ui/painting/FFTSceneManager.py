@@ -23,6 +23,9 @@ class FFTSceneManager(SceneManager):
     def show_scene_section(
         self, x1: float, x2: float, subpath_ranges=None, colors=None
     ):
+        # Resizing or showing a view redraws it, possibly before the first spectrum.
+        if self.plot_data is None:
+            return
         start = int(x1) if x1 > 0 else 0
         end = int(x2) if x2 < self.num_samples else self.num_samples
         # Floor empty FFT bins at the plot's lower limit before taking the logarithm.
