@@ -63,6 +63,9 @@ class VirtualDevice(QObject):
         self.__data_timestamp = 0
 
         freq = config.DEFAULT_FREQUENCY if freq is None else freq
+        # A network SDR has no tuner: keep the frequency set in the dialog so the
+        # Spectrum Analyzer can still center its frequency axis on it
+        self.__network_frequency = freq
         sample_rate = config.DEFAULT_SAMPLE_RATE if sample_rate is None else sample_rate
         bandwidth = config.DEFAULT_BANDWIDTH if bandwidth is None else bandwidth
         gain = config.DEFAULT_GAIN if gain is None else gain
@@ -420,6 +423,8 @@ class VirtualDevice(QObject):
     def frequency(self):
         if self.backend in (Backends.grc, Backends.native):
             return self.__dev.frequency
+        elif self.backend == Backends.network:
+            return self.__network_frequency
         else:
             raise ValueError("Unsupported Backend")
 
@@ -428,7 +433,7 @@ class VirtualDevice(QObject):
         if self.backend in (Backends.grc, Backends.native):
             self.__dev.frequency = value
         elif self.backend == Backends.network:
-            pass
+            self.__network_frequency = value
         else:
             raise ValueError("Unsupported Backend")
 
