@@ -109,12 +109,12 @@ class SpectrumDialogController(DualSDRDialog):
         self.setWindowIcon(QIcon(":/icons/icons/spectrum.svg"))
         self.ui.btnStart.setToolTip(self.tr("Start"))
         self.ui.btnStop.setToolTip(self.tr("Stop"))
-        self.add_close_button(self.ui.horizontalLayout)
-        toolbar = self.ui.horizontalLayout
-        toolbar.insertWidget(
-            toolbar.indexOf(self.close_button) + 1, self.ui.txtEditErrors, 1
-        )
-        self.ui.txtEditErrors.setMaximumHeight(self.close_button.minimumHeight())
+        self.pin_capture_buttons()
+        # Only the buttons were visible in this box; the log below the SDR panels
+        # takes the remaining height.
+        self.ui.groupBox.hide()
+        settings_layout = self.ui.scrollAreaWidgetContents_2.layout()
+        settings_layout.setStretchFactor(self.ui.txtEditErrors, 1)
         self.ui.txtEditErrors.setPlaceholderText(self.tr("Device log"))
 
         self.scene_manager = FFTSceneManager(

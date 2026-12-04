@@ -133,17 +133,6 @@ class ReceiveDialog(DualSDRDialog):
         self.ui.stackedWidget.hide()
         self.ui.layoutWidget.setMaximumWidth(self.ui.layoutWidget.sizeHint().width())
 
-    def pin_capture_buttons(self):
-        """Keep the capture buttons outside the settings and waveform scroll area."""
-        buttons = QHBoxLayout()
-        # Reuse the generated buttons so their shortcuts, state, and slots follow
-        # the same capture lifecycle in either layout.
-        for button in (self.ui.btnStart, self.ui.btnStop, self.ui.btnSave, self.ui.btnClear):
-            buttons.addWidget(button)
-        self.add_close_button(buttons)
-        buttons.addStretch(1)
-        self.ui.verticalLayout.insertLayout(0, buttons)
-
     def init_capture_statistics(self):
         """Place matching statistics and a dedicated log in each SDR panel."""
         fields = (

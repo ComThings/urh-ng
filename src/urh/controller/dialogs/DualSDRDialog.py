@@ -4,7 +4,14 @@ import multiprocessing
 import time
 
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QCheckBox, QGroupBox, QMessageBox, QToolButton, QVBoxLayout
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QGroupBox,
+    QHBoxLayout,
+    QMessageBox,
+    QToolButton,
+    QVBoxLayout,
+)
 
 from urh.controller.dialogs.SendRecvDialog import SendRecvDialog
 from urh.controller.widgets.DeviceSettingsWidget import DeviceSettingsWidget
@@ -27,6 +34,17 @@ class DualSDRDialog(SendRecvDialog):
         self.close_button.clicked.connect(self.close)
         layout.insertWidget(layout.indexOf(clear) + 1, self.close_button)
         self.setTabOrder(clear, self.close_button)
+
+    def pin_capture_buttons(self):
+        """Keep the capture buttons above the dual-capture checkbox, outside the scroll area."""
+        buttons = QHBoxLayout()
+        # Reuse the generated buttons so their shortcuts, state, and slots follow
+        # the same capture lifecycle in either layout. Hidden buttons stay hidden.
+        for button in (self.ui.btnStart, self.ui.btnStop, self.ui.btnSave, self.ui.btnClear):
+            buttons.addWidget(button)
+        self.add_close_button(buttons)
+        buttons.addStretch(1)
+        self.ui.verticalLayout.insertLayout(0, buttons)
 
     def init_dual_sdr(self, project_manager, mode):
         """Insert the dual-capture controls and defer creating SDR 2 until enabled."""
