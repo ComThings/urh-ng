@@ -105,7 +105,7 @@ The **Kaiju plugin** sends demodulated messages to [Kaiju](https://rolling.pandw
 - Multi-device support for HydraSDR and Harogic
 - Flipper Zero SubGHz plugin
 - Kaiju rolling code analysis plugin ([details](#kaiju-rolling-code-analysis))
-- CI/CD workflows for multi-arch builds (`.deb` packages)
+- Build scripts and CI workflows for Linux (AppImage, `.deb`, `.rpm`, portable), Windows (installer, portable) and macOS (DMG)
 - Contributing guide for adding protocols, crypto, and decoders ([CONTRIBUTING_DECODERS.md](CONTRIBUTING_DECODERS.md))
 
 ---
@@ -127,21 +127,88 @@ The **Kaiju plugin** sends demodulated messages to [Kaiju](https://rolling.pandw
 
 ## Installation
 
-URH-NG runs on Windows, Linux, and macOS. Python 3.9+ is required.
+URH-NG runs on Linux, Windows and macOS. Python 3.9+ is required to run it from source.
 
-### Linux (recommended)
+| Platform | Ready-made package | Build it yourself |
+|----------|--------------------|-------------------|
+| Linux, any distribution (x86_64, arm64) | `URH-NG-<version>-<arch>.AppImage`, `URH-NG-<version>-linux-<arch>.tar.gz` | `./build_linux.sh` |
+| Debian, Kali, Ubuntu | `urh-ng_<version>_<arch>.deb` | `./build_linux.sh --deb` |
+| Fedora, RHEL, openSUSE | `urh-ng-<version>-1.<arch>.rpm` | `./build_linux.sh --rpm` |
+| Windows x64 | `URH-NG-<version>-x64.exe` installer, `-portable.zip` | `build_windows.bat` |
+| macOS (Apple Silicon, Intel) | `URH-NG-<version>-macos-<arch>.dmg` | `./build_macos.sh` |
+| Any platform with Python | `pip install urh-ng` | `pip install .` |
+| Docker | | `docker build -t urh-ng -f data/Dockerfile .` |
 
-#### From source
+Packages are attached to the [GitHub Releases](https://github.com/PentHertz/urh-ng/releases).
+
+### Linux
+
+#### Install a package
+
+```bash
+# AppImage: runs on any distribution with glibc >= 2.35 (Debian 12+, Ubuntu 22.04+, Kali, Fedora 36+, ...)
+chmod +x URH-NG-*-x86_64.AppImage
+./URH-NG-*-x86_64.AppImage              # add --cli for the command line interface
+
+# Debian / Kali / Ubuntu
+sudo apt install ./urh-ng_*_amd64.deb
+urh-ng                                  # or the URH-NG entry of the applications menu
+
+# Fedora / RHEL (openSUSE: sudo zypper install ./urh-ng-*.rpm)
+sudo dnf install ./urh-ng-*.rpm
+```
+
+The AppImage, `.tar.gz`, `.deb` and `.rpm` are self-contained: they bundle Python, Qt 6 and the SDR driver libraries.
+The `.deb`/`.rpm` install in `/opt/urh-ng` and provide the `urh-ng` and `urh-ng-cli` commands, next to the
+distribution's own `urh` package if it is installed. The `urh-penthertz_*.deb` packages of the releases are built for
+Ubuntu 24.04/26.04 (amd64, arm64, riscv64) and use the system PyQt6.
+
+To access your SDR as a non-root user, install its udev rules (shipped by the distribution's `rtl-sdr`, `hackrf`, ...
+packages, or see [the wiki](https://github.com/jopohl/urh/wiki/SDR-udev-rules)).
+
+#### Build from source (Debian, Kali, Ubuntu, Fedora, Arch, openSUSE)
+
 ```bash
 git clone https://github.com/PentHertz/urh-ng.git
 cd urh-ng
-pip install -e .
+./build_linux.sh            # system packages (sudo) + every package into dist/
+./run_dev.sh                # run from the sources with the build venv
 ```
 
-#### Using `.deb` package
-Pre-built `.deb` packages are available from [GitHub Releases](https://github.com/PentHertz/urh-ng/releases).
+`./build_linux.sh` installs the build toolchain, the Qt runtime libraries and the SDR driver `-dev` packages with the
+distribution's package manager. It compiles the native extensions, freezes the application with PyInstaller,
+smoke-tests it, and writes these files to `dist/`:
 
-In order to access your SDR as non-root user, install the according udev rules. You can find them [in the wiki](https://github.com/jopohl/urh/wiki/SDR-udev-rules).
+| File | Content |
+|------|---------|
+| `URH-NG-<version>-linux-<arch>.tar.gz` | portable folder: unpack and run `./urh` |
+| `URH-NG-<version>-<arch>.AppImage` | single-file application |
+| `urh-ng_<version>_<debarch>.deb` / `urh-ng-<version>-1.<arch>.rpm` | system packages |
+| `urh_ng-<version>-*.whl` / `urh_ng-<version>.tar.gz` | wheel for this machine / source distribution |
+
+Common variants:
+
+| Command | Effect |
+|---------|--------|
+| `./build_linux.sh --deb --appimage` | only these packages |
+| `./build_linux.sh --skip-deps` | do not install system packages |
+| `./build_linux.sh --hydrasdr` | also build the HydraSDR library from source |
+| `./build_linux.sh --clean --run-tests` | full rebuild, run the test suite before packaging |
+| `data/linux/build_linux.sh --none` | development setup only (venv + extensions), then `./run_dev.sh` |
+| `.venv/bin/python src/urh/cythonext/build.py` | recompile only the Cython extensions after editing a `.pyx`/`.pxd` |
+
+Packages need the glibc of the build machine or newer. A build on Kali rolling only runs on equally recent systems.
+To build packages for older distributions, other architectures and container builds, see
+[BUILD_LINUX.md](data/linux/BUILD_LINUX.md).
+
+#### With pip
+
+```bash
+sudo apt install build-essential python3-venv python3-dev librtlsdr-dev libhackrf-dev   # + other SDR -dev packages
+python3 -m venv ~/.venvs/urh-ng && . ~/.venvs/urh-ng/bin/activate
+pip install urh-ng          # or, from a clone: pip install .
+urh-ng
+```
 
 ### Windows
 
@@ -218,33 +285,67 @@ If you get an error about missing `api-ms-win-crt-runtime-l1-1-0.dll`, run Windo
 
 ### macOS
 
+#### Using pip
 ```bash
 pip install urh-ng
 ```
 
-### Running from source (all platforms)
+#### Building from source
 ```bash
+xcode-select --install       # once
 git clone https://github.com/PentHertz/urh-ng.git
-cd urh-ng/src/urh
-PYTHONPATH=.. ./main.py
+cd urh-ng
+./build_macos.sh             # Homebrew SDR libraries + URH-NG.app + DMG + wheel
 ```
 
-Note: C++ extensions will be built before first usage.
+Outputs: `pyinstaller/URH-NG.app` and `dist/URH-NG-<version>-macos-<arch>.dmg`, built for the CPU of the machine
+(arm64 or x86_64). The app is not signed. On first start, right click it and choose **Open**. See
+[BUILD_MACOS.md](data/macos/BUILD_MACOS.md).
 
+### Docker
+
+```bash
+docker build -t urh-ng -f data/Dockerfile .
+xhost +local:docker
+docker run --rm -it -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix \
+    -v "$HOME/urh-data:/data" --device /dev/bus/usb urh-ng
+```
+
+### Running from source (all platforms)
+
+After a build (`./build_linux.sh`, `./build_macos.sh` or `build_windows.bat`):
+
+| Platform | Command |
+|----------|---------|
+| Linux | `./run_dev.sh` (`URH_CLI=1 ./run_dev.sh --help` for the CLI) |
+| macOS | `PYTHONPATH=src .venv/bin/python src/urh/main.py` |
+| Windows | `run_dev.bat` |
+
+Without the build scripts, any Python 3.9+ with the packages of `data/requirements.txt` and a C++ compiler works:
+
+```bash
+git clone https://github.com/PentHertz/urh-ng.git
+cd urh-ng
+python3 -m pip install -r data/requirements.txt
+PYTHONPATH=src python3 src/urh/main.py
+```
+
+The C++ extensions are built on first start.
 
 ## Native SDR Backends
 
-Install the `-dev` package for your SDR **before** installing URH-NG for native support:
+Install the `-dev` package for your SDR **before** building or installing URH-NG for native support
+(`data/linux/install_deps.sh --sdr` installs the packaged ones on Linux):
 
 | SDR | Library | Package |
 |-----|---------|---------|
 | RTL-SDR | librtlsdr | `librtlsdr-dev` |
-| HackRF | libhackrf | `hackrf-dev` |
+| HackRF | libhackrf | `libhackrf-dev` |
 | BladeRF | libbladerf | `libbladerf-dev` |
-| LimeSDR | limesuite | `limesuite-dev` |
+| LimeSDR | limesuite | `liblimesuite-dev` |
 | PlutoSDR | libiio | `libiio-dev` |
 | USRP | uhd | `libuhd-dev` |
-| AirSpy | libairspy | `airspy-dev` |
+| AirSpy | libairspy | `libairspy-dev` |
 | SDRPlay | sdrplay | SDRPlay API |
 | HydraSDR | hydrasdr | [hydrasdr-host](https://github.com/hydrasdr/hydrasdr-host) |
 | Harogic | HTRA SDK | Vendor SDK |

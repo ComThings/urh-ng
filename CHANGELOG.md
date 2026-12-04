@@ -2,6 +2,38 @@
 
 All notable changes to URH-NG are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Linux build scripts. `./build_linux.sh` installs the system packages on
+  Debian, Kali, Ubuntu, Fedora, Arch or openSUSE, then builds a portable
+  `.tar.gz`, an AppImage, a `.deb`, an `.rpm`, a wheel and an sdist from one
+  PyInstaller tree. `./run_dev.sh` runs URH-NG from the sources. See
+  `data/linux/BUILD_LINUX.md`.
+- macOS build script. `./build_macos.sh` installs the SDR libraries with
+  Homebrew and builds `URH-NG.app`, a DMG and a wheel. The macOS CI job uses
+  it. See `data/macos/BUILD_MACOS.md`.
+- A CI workflow that builds the Linux packages on Ubuntu 22.04 for x86_64 and
+  arm64, and attaches them to tagged releases.
+
+### Changed
+
+- `data/pyinstaller_helper.py` works on Linux. It skips missing data folders
+  and builds `urh_debug` only on Windows.
+- The macOS app is named `URH-NG.app`, carries the version in its
+  `Info.plist`, and is built without UPX. The DMG name includes the CPU
+  architecture.
+- `data/Dockerfile` builds this source tree on Debian trixie with Qt 6 and
+  the packaged SDR backends.
+- Shell scripts, desktop entries and Dockerfiles always check out with LF line
+  endings.
+
+### Fixed
+
+- `data/manylinux.Dockerfile` is valid again: a missing line continuation
+  after the HydraSDR clone broke the image build.
+
 ## [0.0.5]
 
 ### Added
