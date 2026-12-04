@@ -1,0 +1,51 @@
+name: Linux packages (AppImage, deb, rpm, tar.gz)
+
+# Self-contained Linux packages built by data/linux/build_linux.sh from one PyInstaller tree.
+# Ubuntu 22.04 runners (glibc 2.35): the packages run on Debian 12+, Ubuntu 22.04+, Kali,
+# Fedora 36+, openSUSE Leap 15.6+/Tumbleweed and other distributions with glibc >= 2.35.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: System packages and SDR libraries
+        run: bash data/linux/install_deps.sh --sdr --hydrasdr --yes
+
+      - name: Build packages
+        run: bash data/linux/build_linux.sh --python python --portable --appimage --deb --rpm
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-${{ runner.arch }}
+          path: dist/*
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.AppImage
+            dist/URH-NG-*-linux-*.tar.gz
+            dist/*.deb
+            dist/*.rpm
