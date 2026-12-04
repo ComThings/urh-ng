@@ -114,8 +114,7 @@ jobs:
             otool -L /usr/local/lib/libiio.dylib
             sudo cp /Library/Frameworks/iio.framework/Versions/0.23/Headers/iio.h /usr/local/include
             
-            wget -nv https://www.sdrplay.com/software/SDRplay_RSP_API-MacOSX-2.13.2.pkg
-            sudo installer -pkg SDRplay_RSP_API-MacOSX-2.13.2.pkg -target /  
+            # SDRplay removed its legacy v2 macOS API package (404); tests skip SDRplay on macOS.
           
             pip install pyaudio
             pip install pillow
