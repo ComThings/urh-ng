@@ -69,14 +69,19 @@ if __name__ == "__main__":
     for hidden_import in HIDDEN_IMPORTS:
         cmd.append("--hidden-import={}".format(hidden_import))
 
+    urh_path = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+
     for src, dst in DATA:
+        # lib/shared only exists when SDR driver libraries were fetched (Windows build):
+        # PyInstaller stops with "Unable to find" on a missing --add-data source
+        if not os.path.exists(os.path.join(urh_path, src)):
+            print("Skipping missing data folder {}".format(src), flush=True)
+            continue
         cmd.append("--add-data")
         cmd.append('"{}{}{}"'.format(src, os.pathsep, dst))
 
     for exclude in EXCLUDE:
         cmd.append("--exclude-module={}".format(exclude))
-
-    urh_path = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 
     if sys.platform == "darwin":
         cmd.append(
@@ -129,12 +134,22 @@ if __name__ == "__main__":
             plistlib.dump(p, f)
 
     else:
-        for cmd in [urh_cmd, cli_cmd, urh_debug_cmd]:
+        # urh_debug only differs from urh on Windows, where it keeps a console window
+        # for the logs; elsewhere urh already logs to the terminal it is started from
+        if sys.platform == "win32":
+            extra_names = ("urh_cli", "urh_debug")
+            commands = [urh_cmd, cli_cmd, urh_debug_cmd]
+        else:
+            extra_names = ("urh_cli",)
+            commands = [urh_cmd, cli_cmd]
+        for cmd in commands:
             run_pyinstaller_or_exit(cmd)
 
-        shutil.copy(
-            "./pyinstaller/urh_cli/urh_cli.exe", "./pyinstaller/urh/urh_cli.exe"
-        )
-        shutil.copy(
-            "./pyinstaller/urh_debug/urh_debug.exe", "./pyinstaller/urh/urh_debug.exe"
-        )
+        # Put the extra executables next to urh so they share its libraries.
+        # On Linux the executables have no extension.
+        exe_suffix = ".exe" if sys.platform == "win32" else ""
+        for name in extra_names:
+            shutil.copy(
+                "./pyinstaller/{0}/{0}{1}".format(name, exe_suffix),
+                "./pyinstaller/urh/{0}{1}".format(name, exe_suffix),
+            )
